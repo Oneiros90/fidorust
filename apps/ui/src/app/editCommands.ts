@@ -48,6 +48,12 @@ export function doSelectAll(s: AppSession) {
 	});
 }
 
+export function doSelectSame(s: AppSession) {
+	s.engine?.mutate((app) => {
+		app.select_same();
+	});
+}
+
 export function doInvert(s: AppSession) {
 	s.engine?.mutate((app) => {
 		app.invert_selection();

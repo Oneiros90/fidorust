@@ -65,6 +65,8 @@ export type Status = {
 	selected_library_stem: string | null;
 	selected_library_key: string | null;
 	selected_library_name: string | null;
+	select_same_kind: string | null;
+	select_same_name: string | null;
 	can_common_node: boolean;
 	common_node_on: boolean;
 	common_node_names: string[];
@@ -176,6 +178,8 @@ export const defaultStatus = (): Status => ({
 	selected_library_stem: null,
 	selected_library_key: null,
 	selected_library_name: null,
+	select_same_kind: null,
+	select_same_name: null,
 	can_common_node: false,
 	common_node_on: false,
 	common_node_names: [],

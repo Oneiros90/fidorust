@@ -11,6 +11,7 @@ mod tools;
 mod view;
 mod view_overlay;
 
+pub use selection::SameTarget;
 pub use tools::{DblClickAction, EditorError, TextEditSession, Tool};
 pub use view_overlay::{
     CanvasPalette, OverlayMarker, OverlayPad, OverlayStroke, OverlayTint, ViewOverlay,

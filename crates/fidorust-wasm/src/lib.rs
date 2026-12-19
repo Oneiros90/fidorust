@@ -372,7 +372,8 @@ impl App {
                 self.editor.redo();
                 true
             }
-            "r" | "R" if meta => {
+            // Plain R, as the menu says: Ctrl+R reloads the page in a browser.
+            "r" | "R" if !meta => {
                 self.editor.rotate_selected();
                 true
             }
@@ -525,6 +526,13 @@ impl App {
     #[wasm_bindgen]
     pub fn invert_selection(&mut self) {
         self.editor.invert_selection();
+    }
+
+    /// Select every instance of the selected component, or every primitive
+    /// of the selected type. False when the selection mixes them.
+    #[wasm_bindgen]
+    pub fn select_same(&mut self) -> bool {
+        self.editor.select_same()
     }
 
     #[wasm_bindgen]

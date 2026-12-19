@@ -527,6 +527,7 @@ export class AppSession {
 	doToggleCommonNode = () => edit.doToggleCommonNode(this);
 	doSelectAll = () => edit.doSelectAll(this);
 	doInvert = () => edit.doInvert(this);
+	doSelectSame = () => edit.doSelectSame(this);
 	fit = () => edit.fit(this);
 	duplicateSelection = () => edit.duplicateSelection(this);
 

@@ -1,6 +1,6 @@
 //! JSON DTOs for the WASM ↔ UI bridge.
 
-use fidorust_core::{DblClickAction, Document, Editor, TextEditSession, Tool};
+use fidorust_core::{DblClickAction, Document, Editor, SameTarget, TextEditSession, Tool};
 use serde::{Deserialize, Serialize};
 
 pub fn to_json<T: Serialize>(v: &T, fallback: &'static str) -> String {
@@ -42,6 +42,10 @@ pub struct StatusDto {
     pub selected_library_stem: Option<String>,
     pub selected_library_key: Option<String>,
     pub selected_library_name: Option<String>,
+    /// What "select all the same" would pick: a primitive type id, or
+    /// "component" with `select_same_name` the component's name.
+    pub select_same_kind: Option<String>,
+    pub select_same_name: Option<String>,
     pub can_common_node: bool,
     pub common_node_on: bool,
     pub common_node_names: Vec<String>,
@@ -66,6 +70,7 @@ impl StatusDto {
             .editing_component()
             .map(|(stem, key)| format!("{stem}.{key}"));
         let selected_lib = ed.selected_library_component();
+        let same = ed.select_same_target();
         Self {
             tool: ed.tool().id().into(),
             layer: ed.layer().0,
@@ -104,6 +109,19 @@ impl StatusDto {
             selected_library_stem: selected_lib.as_ref().map(|(stem, _, _)| stem.clone()),
             selected_library_key: selected_lib.as_ref().map(|(_, key, _)| key.clone()),
             selected_library_name: selected_lib.as_ref().map(|(_, _, name)| name.clone()),
+            select_same_kind: same.as_ref().map(|t| match t {
+                SameTarget::Component(_) => "component".to_string(),
+                SameTarget::Kind(kind) => (*kind).to_string(),
+            }),
+            select_same_name: match &same {
+                Some(SameTarget::Component(id)) => Some(
+                    ed.libs()
+                        .lookup(id)
+                        .map(|(_, def)| def.name.clone())
+                        .unwrap_or_else(|| id.clone()),
+                ),
+                _ => None,
+            },
             can_common_node: ed.can_common_node(),
             common_node_on: ed.common_node_on(),
             common_node_names: ed.selected_common_node_names(),

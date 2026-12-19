@@ -57,6 +57,25 @@ pub enum Primitive {
     Component(ComponentRef),
 }
 
+impl Primitive {
+    /// Stable id of the primitive's type, for the UI ("line", "pad", …).
+    pub fn kind_id(&self) -> &'static str {
+        match self {
+            Primitive::Line(_) => "line",
+            Primitive::Rect(_) => "rect",
+            Primitive::Poly(_) => "poly",
+            Primitive::Ellipse(_) => "ellipse",
+            Primitive::Bezier(_) => "bezier",
+            Primitive::Text(_) => "text",
+            Primitive::Connection(_) => "connection",
+            Primitive::PcbTrack(_) => "track",
+            Primitive::PcbPad(_) => "pad",
+            Primitive::PcbBoard(_) => "board",
+            Primitive::Component(_) => "component",
+        }
+    }
+}
+
 #[macro_export]
 macro_rules! dispatch_primitive {
     ($self:expr, |$p:ident| $body:expr) => {

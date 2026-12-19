@@ -181,6 +181,43 @@ impl Editor {
             .collect();
     }
 
+    /// What "select all the same" picks for the current selection: the
+    /// instances of one component (by its MC id), or the primitives of one
+    /// type. None when the selection is empty or mixes them.
+    pub fn select_same_target(&self) -> Option<SameTarget> {
+        let mut found: Option<SameTarget> = None;
+        for &i in &self.selected {
+            let target = match self.doc.primitives.get(i)? {
+                Primitive::Component(c) => SameTarget::Component(c.name.clone()),
+                p => SameTarget::Kind(p.kind_id()),
+            };
+            match &found {
+                None => found = Some(target),
+                Some(prev) if *prev != target => return None,
+                Some(_) => {}
+            }
+        }
+        found
+    }
+
+    /// Select every selectable primitive matching [`Self::select_same_target`].
+    /// Returns false (selection unchanged) when there is no target.
+    pub fn select_same(&mut self) -> bool {
+        let Some(target) = self.select_same_target() else {
+            return false;
+        };
+        self.selected = (0..self.doc.primitives.len())
+            .filter(|&i| self.primitive_is_selectable(i))
+            .filter(|&i| match (&self.doc.primitives[i], &target) {
+                (Primitive::Component(c), SameTarget::Component(name)) => c.name == *name,
+                (Primitive::Component(_), SameTarget::Kind(_)) => false,
+                (p, SameTarget::Kind(kind)) => p.kind_id() == *kind,
+                _ => false,
+            })
+            .collect();
+        true
+    }
+
     pub(super) fn primitive_is_selectable(&self, index: usize) -> bool {
         self.doc
             .primitives
@@ -347,4 +384,13 @@ fn rotate_primitive(p: &mut Primitive, origin: Point) {
         }
         _ => {}
     }
+}
+
+/// See [`Editor::select_same_target`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SameTarget {
+    /// Component instances with this MC id (e.g. `project.M31`, `pcb.R11`).
+    Component(String),
+    /// Primitives of this type, as [`Primitive::kind_id`].
+    Kind(&'static str),
 }

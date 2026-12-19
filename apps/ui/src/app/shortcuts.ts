@@ -4,6 +4,8 @@ export type Shortcut = {
 	key: string;
 	meta?: boolean;
 	alt?: boolean;
+	/** Only checked when set: Ctrl+Shift+S still saves like Ctrl+S. */
+	shift?: boolean;
 	when?: (app: AppSession) => boolean;
 	run: (app: AppSession, e: KeyboardEvent) => void;
 };
@@ -59,12 +61,34 @@ export const APP_SHORTCUTS: Shortcut[] = [
 		}
 	},
 	{
+		// Ctrl+Shift+A: Ctrl+A selects all, Shift narrows it to the same kind.
+		key: 'a',
+		meta: true,
+		shift: true,
+		// Always taken, so a mixed selection does not fall through to Ctrl+A.
+		run: (app, e) => {
+			e.preventDefault();
+			if (app.status.select_same_kind) app.doSelectSame();
+		}
+	},
+	{
 		key: 'm',
 		meta: true,
 		when: (app) => app.status.selected > 0,
 		run: (app, e) => {
 			e.preventDefault();
 			app.createComponentFromSelection('project');
+		}
+	},
+	{
+		// A function key: autoroute is a special operation, not an everyday
+		// edit like R or S. Browsers leave F10 to the page (VS Code for the web
+		// uses it too), unlike most Ctrl/Alt combinations.
+		key: 'F10',
+		when: (app) => (app.pro.licensed || app.pro.wasmPro) && app.status.selected > 0,
+		run: (app, e) => {
+			e.preventDefault();
+			app.openAutoroute();
 		}
 	},
 	{
@@ -81,8 +105,11 @@ export const APP_SHORTCUTS: Shortcut[] = [
 export function shortcutMatches(e: KeyboardEvent, s: Shortcut, app: AppSession): boolean {
 	const key = s.key === 'Enter' ? e.key === 'Enter' : e.key.toLowerCase() === s.key.toLowerCase();
 	if (!key) return false;
-	if (s.meta && !(e.metaKey || e.ctrlKey)) return false;
-	if (s.alt && !e.altKey) return false;
+	// A modifier the shortcut does not name means another shortcut (Ctrl+A is
+	// select all, not A).
+	if (!!s.meta !== (e.metaKey || e.ctrlKey)) return false;
+	if (!!s.alt !== e.altKey) return false;
+	if (s.shift !== undefined && s.shift !== e.shiftKey) return false;
 	if (s.when && !s.when(app)) return false;
 	return true;
 }

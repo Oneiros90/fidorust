@@ -18,7 +18,7 @@ pub use document::{
 };
 pub use editor::{
     CanvasPalette, CanvasTheme, DblClickAction, Editor, EditorError, OverlayMarker, OverlayPad,
-    OverlayStroke, OverlayTint, PaneState, TextEditSession, Tool, ViewOverlay,
+    OverlayStroke, OverlayTint, PaneState, SameTarget, TextEditSession, Tool, ViewOverlay,
 };
 pub use fcd::{
     parse_document, parse_document_with_project_library, parse_library, serialize_document,

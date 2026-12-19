@@ -74,6 +74,8 @@
   ],
   "pcb": false,
   "pending_component": null,
+  "select_same_kind": null,
+  "select_same_name": null,
   "selected": 0,
   "selected_library_key": null,
   "selected_library_name": null,

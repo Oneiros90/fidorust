@@ -36,3 +36,21 @@ export function commonNodeActionLabel(
 	const named = separate ? t.separateNodeNamed : t.commonNodeNamed;
 	return named.replace('{names}', joinList(names, t.listAnd, t.listAnd === 'and'));
 }
+
+/** "Select all the same" menu label for `status.select_same_kind`/`_name`. */
+export function selectSameLabel(t: Dict, kind: string | null, name: string | null): string {
+	const byKind: Record<string, string> = {
+		line: t.selectSameLine,
+		rect: t.selectSameRect,
+		poly: t.selectSamePoly,
+		ellipse: t.selectSameEllipse,
+		bezier: t.selectSameBezier,
+		text: t.selectSameText,
+		connection: t.selectSameConnection,
+		track: t.selectSameTrack,
+		pad: t.selectSamePad,
+		board: t.selectSameBoard
+	};
+	if (kind === 'component' && name) return t.selectSameNamed.replace('{name}', name);
+	return (kind && byKind[kind]) || t.selectSameNone;
+}

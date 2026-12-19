@@ -1468,3 +1468,77 @@ fn fold_does_not_rewrite_user_catalog_nested_names() {
         other => panic!("catalog nested ref must stay, got {other:?}"),
     }
 }
+
+fn line_at(y: i32) -> Primitive {
+    Primitive::line(Point::new(0, y), Point::new(20, y), LayerId(0))
+}
+
+fn mc_at(name: &str, x: i32) -> Primitive {
+    let mut p = mc(name);
+    if let Primitive::Component(c) = &mut p {
+        c.pos = Point::new(x, 10);
+    }
+    p
+}
+
+#[test]
+fn select_same_picks_instances_of_one_component() {
+    use fidorust_core::SameTarget;
+    let mut ed = Editor::new(builtin_libraries());
+    let a = ed.doc_mut().insert(mc_at("pcb.R11", 0));
+    ed.doc_mut().insert(line_at(50));
+    let b = ed.doc_mut().insert(mc_at("pcb.R11", 100));
+    ed.doc_mut().insert(mc_at("pcb.R10", 200));
+    ed.set_selected(vec![a]);
+    assert_eq!(
+        ed.select_same_target(),
+        Some(SameTarget::Component("pcb.R11".into()))
+    );
+    assert!(ed.select_same());
+    let mut sel = ed.selected().to_vec();
+    sel.sort();
+    assert_eq!(sel, vec![a, b]);
+}
+
+#[test]
+fn select_same_picks_primitives_of_one_type() {
+    let mut ed = Editor::new(builtin_libraries());
+    let l1 = ed.doc_mut().insert(line_at(0));
+    ed.doc_mut().insert(mc_at("pcb.R11", 0));
+    let l2 = ed.doc_mut().insert(line_at(40));
+    ed.doc_mut().insert(Primitive::pcb_pad(PcbPad {
+        pos: Point::new(5, 5),
+        dx: 10,
+        dy: 10,
+        hole: 4,
+        style: PadStyle::Oval,
+        layer: LayerId(1),
+        access: PadAccess::Both,
+    }));
+    ed.set_selected(vec![l2]);
+    assert_eq!(
+        ed.select_same_target(),
+        Some(fidorust_core::SameTarget::Kind("line"))
+    );
+    assert!(ed.select_same());
+    let mut sel = ed.selected().to_vec();
+    sel.sort();
+    assert_eq!(sel, vec![l1, l2]);
+}
+
+#[test]
+fn select_same_needs_one_kind_in_the_selection() {
+    let mut ed = Editor::new(builtin_libraries());
+    let l = ed.doc_mut().insert(line_at(0));
+    let c = ed.doc_mut().insert(mc_at("pcb.R11", 0));
+    let c2 = ed.doc_mut().insert(mc_at("pcb.R10", 50));
+    ed.set_selected(vec![]);
+    assert_eq!(ed.select_same_target(), None);
+    assert!(!ed.select_same());
+    ed.set_selected(vec![l, c]);
+    assert_eq!(ed.select_same_target(), None);
+    ed.set_selected(vec![c, c2]);
+    assert_eq!(ed.select_same_target(), None, "two different components");
+    assert!(!ed.select_same());
+    assert_eq!(ed.selected().len(), 2, "selection unchanged");
+}

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getAppSession } from '../app/appContext';
-	import { commonNodeActionLabel } from '../i18n';
+	import { commonNodeActionLabel, selectSameLabel } from '../i18n';
 	import MenuItem from './MenuItem.svelte';
 	import MenuSeparator from './MenuSeparator.svelte';
 	import MenuSubmenu from './MenuSubmenu.svelte';
@@ -95,11 +95,22 @@
 			disabled={!app.status.can_common_node}
 			onclick={app.doToggleCommonNode}
 		/>
-		<MenuItem label={app.t.autoroute} disabled={!hasSelection} onclick={app.openAutoroute} />
+		<MenuItem
+			label={app.t.autoroute}
+			shortcut="F10"
+			disabled={!hasSelection}
+			onclick={app.openAutoroute}
+		/>
 	</MenuSubmenu>
 {/if}
 <MenuSeparator />
-<MenuItem label={app.t.selectAll} onclick={app.doSelectAll} />
+<MenuItem label={app.t.selectAll} shortcut="Ctrl+A" onclick={app.doSelectAll} />
+<MenuItem
+	label={selectSameLabel(app.t, app.status.select_same_kind, app.status.select_same_name)}
+	shortcut="Ctrl+Shift+A"
+	disabled={!app.status.select_same_kind}
+	onclick={app.doSelectSame}
+/>
 <MenuItem label={app.t.invertSelection} onclick={app.doInvert} />
 <MenuSeparator />
 <MenuItem
