@@ -63,7 +63,13 @@ jobs:
           VITE_PRO_LICENSE_HASH: ${{ secrets.VITE_PRO_LICENSE_HASH }}
         run: npx tauri build
 
+      # GitHub's artifact service sometimes answers with an HTML error page
+      # ("Failed to FinalizeArtifact ... Unexpected token '<'"); the 0.4.3
+      # Windows build was lost to one. One retry, overwriting the half-made
+      # artifact, before the job (and so the release) fails.
       - name: Upload artifacts
+        id: upload
+        continue-on-error: true
         uses: actions/upload-artifact@v6
         with:
           name: fidorust-${{ matrix.os }}
@@ -77,6 +83,23 @@ jobs:
             apps/ui/src-tauri/target/release/bundle/nsis
             apps/ui/src-tauri/target/release/bundle/msi
           if-no-files-found: warn
+
+      - name: Upload artifacts (retry)
+        if: steps.upload.outcome == 'failure'
+        uses: actions/upload-artifact@v6
+        with:
+          name: fidorust-${{ matrix.os }}
+          path: |
+            target/release/bundle/dmg
+            target/release/bundle/macos
+            target/release/bundle/nsis
+            target/release/bundle/msi
+            apps/ui/src-tauri/target/release/bundle/dmg
+            apps/ui/src-tauri/target/release/bundle/macos
+            apps/ui/src-tauri/target/release/bundle/nsis
+            apps/ui/src-tauri/target/release/bundle/msi
+          if-no-files-found: warn
+          overwrite: true
 
   wasm:
     runs-on: ubuntu-latest
