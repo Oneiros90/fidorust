@@ -90,9 +90,7 @@
 		{#each fields as field (field.id)}
 			<label
 				class={[
-					field.id === 'text' ||
-					field.id === 'useComponentLayers' ||
-					field.id === 'padReach'
+					field.id === 'text' || field.id === 'useComponentLayers' || field.id === 'padReach'
 						? 'full'
 						: '',
 					field.id === 'useComponentLayers' && 'check',
