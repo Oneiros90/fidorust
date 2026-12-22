@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { getAppSession } from '../app/appContext';
+	import type { Engine } from '../app/engine.svelte';
 	import { canvasLocal, dpr, paneFromClient } from '../lib/canvasCoords';
 	import {
 		dblClickOpensProperties,
@@ -19,6 +20,7 @@
 		syncDuplicate,
 		type RightGesture
 	} from './canvasPointers';
+	import { listenPinch, makeWheelReader } from './trackpad';
 
 	let { pane = 0 }: { pane?: number } = $props();
 
@@ -75,6 +77,7 @@
 	);
 
 	const tryStamp = makeStamp();
+	const readWheel = makeWheelReader();
 
 	function onMiddleDown(e: MouseEvent) {
 		if (e.button !== 1) return;
@@ -161,7 +164,7 @@
 		return app.status.tool === 'pad-link';
 	}
 
-	function linkPointer(phase: 'down' | 'move' | 'up', e: PointerEvent) {
+	function linkPointer(phase: 'down' | 'move' | 'up', e: { clientX: number; clientY: number }) {
 		const eng = engine;
 		if (!eng) return;
 		const hit = paneFromClient(e.clientX, e.clientY);
@@ -310,9 +313,29 @@
 	function wheel(e: WheelEvent) {
 		if (!engine || !canvas) return;
 		e.preventDefault();
-		const p = canvasLocal(canvas, e.clientX, e.clientY);
+		const action = readWheel(e);
+		if (!action) return;
+		if (action.kind === 'zoom') {
+			pinch(e, action.factor);
+			return;
+		}
+		const p = local(e);
+		changeView((wasm) => {
+			if (action.kind === 'step') wasm.wheel_on(pane, p.x, p.y, action.delta);
+			else wasm.pan_on(pane, p.x, p.y, action.dx * dpr(), action.dy * dpr());
+		});
+		if (action.kind === 'pan' && padLinkActive() && !textEdit) linkPointer('move', e);
+	}
+
+	function pinch(at: { clientX: number; clientY: number }, factor: number) {
+		const p = local(at);
+		changeView((wasm) => wasm.zoom_on(pane, p.x, p.y, factor));
+	}
+
+	function changeView(change: (wasm: Engine['app']) => void) {
+		if (!engine) return;
 		engine.query((wasm) => {
-			wasm.wheel_on(pane, p.x, p.y, e.deltaY);
+			change(wasm);
 			wasm.render();
 		});
 		syncEditPos();
@@ -375,8 +398,10 @@
 		return (node: HTMLCanvasElement) => {
 			canvas = node;
 			const cleanup = eng?.attachPaneCanvas(p, node);
+			const stopPinch = listenPinch(node, pinch);
 			untrack(() => resizeCanvas());
 			return () => {
+				stopPinch();
 				cleanup?.();
 				if (canvas === node) canvas = undefined;
 			};

@@ -73,17 +73,18 @@ export function syncPreviewView(
 	cam.artH = s.h;
 }
 
-export function applyPreviewWheel(
+/** Multiply the zoom by `factor`, keeping the point under the pointer still. */
+export function zoomPreview(
 	cam: PreviewCamera,
 	viewerEl: HTMLDivElement | undefined,
-	e: WheelEvent
+	at: { clientX: number; clientY: number },
+	factor: number
 ) {
 	const view = viewerEl;
 	if (!view) return;
-	const factor = e.deltaY < 0 ? PREVIEW_WHEEL_FACTOR : 1 / PREVIEW_WHEEL_FACTOR;
 	const rect = view.getBoundingClientRect();
-	const cx = e.clientX - rect.left;
-	const cy = e.clientY - rect.top;
+	const cx = at.clientX - rect.left;
+	const cy = at.clientY - rect.top;
 	const next = clampPreviewZoom(cam.zoom * factor);
 	const k = next / cam.zoom;
 	cam.panX = cx - (cx - cam.panX) * k;

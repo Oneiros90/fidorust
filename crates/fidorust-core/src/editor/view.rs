@@ -1,6 +1,6 @@
 //! Zoom, pan, and coordinate mapping.
 
-use super::Editor;
+use super::{Drag, Editor};
 use crate::consts::{FIT_MARGIN, WHEEL_ZOOM_FACTOR, ZOOM_MAX_FIT, ZOOM_MAX_WHEEL, ZOOM_MIN};
 use crate::geom::{snap, Point};
 
@@ -21,17 +21,41 @@ impl Editor {
     }
 
     pub fn wheel_zoom(&mut self, screen: (f32, f32), delta: f32) {
-        let old = self.zoom;
         let factor = if delta < 0.0 {
             WHEEL_ZOOM_FACTOR
         } else {
             1.0 / WHEEL_ZOOM_FACTOR
         };
+        self.zoom_at(screen, factor);
+    }
+
+    /// Multiply the zoom by `factor`, keeping the world point under `screen` still.
+    pub fn zoom_at(&mut self, screen: (f32, f32), factor: f32) {
+        if !factor.is_finite() || factor <= 0.0 {
+            return;
+        }
+        let old = self.zoom;
         self.zoom = (self.zoom * factor).clamp(ZOOM_MIN, ZOOM_MAX_WHEEL);
         let wx = (screen.0 - self.pan.0) / old;
         let wy = (screen.1 - self.pan.1) / old;
         self.pan.0 = screen.0 - wx * self.zoom;
         self.pan.1 = screen.1 - wy * self.zoom;
+        self.store_active_pane();
+    }
+
+    /// Shift the view by `delta` canvas pixels. A drag that remembers screen positions
+    /// moves with it, so it stays anchored to the same spot on the sheet.
+    pub fn pan_by(&mut self, delta: (f32, f32)) {
+        let shift = |p: &mut (f32, f32)| {
+            p.0 += delta.0;
+            p.1 += delta.1;
+        };
+        shift(&mut self.pan);
+        match &mut self.drag {
+            Some(Drag::Pan { pan0, .. }) => shift(pan0),
+            Some(Drag::Marquee { start, .. }) => shift(start),
+            _ => {}
+        }
         self.store_active_pane();
     }
 

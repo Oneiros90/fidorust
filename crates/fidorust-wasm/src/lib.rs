@@ -324,6 +324,25 @@ impl App {
         self.editor.wheel_zoom((sx, sy), delta);
     }
 
+    /// Continuous zoom around the pointer (trackpad pinch).
+    #[wasm_bindgen]
+    pub fn zoom_on(&mut self, pane: u32, sx: f32, sy: f32, factor: f32) {
+        self.use_pointer_pane(pane);
+        self.editor.zoom_at((sx, sy), factor);
+        self.skip_draw = false;
+    }
+
+    /// Shift the view by canvas pixels (trackpad scroll). The sheet slides under a still
+    /// pointer, so hover, drafts and drags are updated as if the pointer had moved.
+    #[wasm_bindgen]
+    pub fn pan_on(&mut self, pane: u32, sx: f32, sy: f32, dx: f32, dy: f32) {
+        let pane = self.use_pointer_pane(pane);
+        self.editor.pan_by((dx, dy));
+        let (x, y, w) = screen_world_pane(&self.editor, pane, sx, sy);
+        self.editor.pointer_move_at(x, y, w, (sx, sy));
+        self.skip_draw = false;
+    }
+
     #[wasm_bindgen]
     pub fn fit(&mut self) {
         self.fit_pane(self.editor.active_pane() as u32);

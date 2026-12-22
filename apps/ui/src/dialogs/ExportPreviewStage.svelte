@@ -12,12 +12,14 @@
 	import { A4_PT, LETTER_PT } from '../lib/constants';
 	import { parseSvgViewBox } from '../lib/svgGeom';
 	import {
-		applyPreviewWheel,
+		PREVIEW_WHEEL_FACTOR,
 		fitToView,
 		syncPreviewView,
+		zoomPreview,
 		type PreviewCamera
 	} from '../lib/exportPreviewView';
 	import { getAppSession } from '../app/appContext';
+	import { listenPinch, makeWheelReader } from '../canvas/trackpad';
 
 	let {
 		svg,
@@ -147,7 +149,9 @@
 
 	function bindViewer(node: HTMLDivElement) {
 		viewerEl = node;
+		const stopPinch = listenPinch(node, (at, factor) => zoomPreview(cam, node, at, factor));
 		return () => {
+			stopPinch();
 			if (viewerEl === node) viewerEl = undefined;
 		};
 	}
@@ -169,9 +173,21 @@
 		fitToView(cam, viewerEl, opts.format);
 	}
 
+	const readWheel = makeWheelReader();
+
 	function onWheel(e: WheelEvent) {
 		e.preventDefault();
-		applyPreviewWheel(cam, viewerEl, e);
+		const action = readWheel(e);
+		if (!action) return;
+		if (action.kind === 'pan') {
+			cam.panX += action.dx;
+			cam.panY += action.dy;
+		} else if (action.kind === 'zoom') {
+			zoomPreview(cam, viewerEl, e, action.factor);
+		} else {
+			const factor = action.delta < 0 ? PREVIEW_WHEEL_FACTOR : 1 / PREVIEW_WHEEL_FACTOR;
+			zoomPreview(cam, viewerEl, e, factor);
+		}
 	}
 
 	function onPointerDown(e: PointerEvent) {

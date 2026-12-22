@@ -2070,3 +2070,59 @@ fn split_fit_keeps_the_pane_you_were_on() {
     assert!(ed.pane_zoom(1) < zoom0);
     assert_eq!(ed.pane_sheet_index(1), 1);
 }
+
+#[test]
+fn zoom_at_keeps_the_point_under_the_pointer_and_clamps() {
+    let mut ed = Editor::new(builtin_libraries());
+    ed.set_view(4.0, (40.0, 40.0));
+    let at = (300.0, 170.0);
+    let before = ed.screen_to_world_xy(at.0, at.1);
+    ed.zoom_at(at, 1.07);
+    let after = ed.screen_to_world_xy(at.0, at.1);
+    assert!((ed.zoom() - 4.28).abs() < 1e-4);
+    assert!((before.0 - after.0).abs() < 1e-3 && (before.1 - after.1).abs() < 1e-3);
+
+    ed.zoom_at(at, 1000.0);
+    let (zoom, pan) = (ed.zoom(), ed.pan());
+    ed.zoom_at(at, 1.5);
+    ed.zoom_at(at, 0.0);
+    ed.zoom_at(at, f32::NAN);
+    assert_eq!((ed.zoom(), ed.pan()), (zoom, pan));
+}
+
+#[test]
+fn pan_by_moves_only_the_active_pane() {
+    let mut ed = Editor::new(builtin_libraries());
+    ed.set_split(true);
+    let (zoom, pan, other) = (ed.zoom(), ed.pan(), ed.pane_pan(1));
+    ed.pan_by((-12.5, 30.0));
+    assert_eq!(ed.pan(), (pan.0 - 12.5, pan.1 + 30.0));
+    assert_eq!(ed.zoom(), zoom);
+    assert_eq!(ed.pane_pan(1), other);
+    ed.set_active_pane(1);
+    assert_eq!(ed.pane_pan(0), (pan.0 - 12.5, pan.1 + 30.0));
+}
+
+#[test]
+fn pan_by_keeps_a_marquee_anchored_to_the_sheet() {
+    let mut ed = Editor::new(builtin_libraries());
+    ed.load_text("[FIDOCAD]\nLI 10 10 20 10\nLI 100 10 110 10\n")
+        .unwrap();
+    ed.set_view(4.0, (0.0, 0.0));
+    ed.begin_marquee((20.0, 20.0), false);
+    // Scroll 80 LU to the right: the second line comes under a pointer that never moved far.
+    ed.pan_by((-320.0, 0.0));
+    let screen = (140.0, 80.0);
+    ed.pointer_move(ed.screen_to_world(screen.0, screen.1), screen);
+    assert_eq!(ed.selected(), &[0, 1]);
+}
+
+#[test]
+fn pan_by_during_a_pan_drag_is_not_undone_by_the_next_move() {
+    let mut ed = Editor::new(builtin_libraries());
+    ed.set_view(4.0, (40.0, 40.0));
+    ed.pointer_down(Point::new(0, 0), (100.0, 100.0), false, true);
+    ed.pan_by((25.0, -10.0));
+    ed.pointer_move(Point::new(0, 0), (110.0, 100.0));
+    assert_eq!(ed.pan(), (75.0, 30.0));
+}

@@ -1,8 +1,8 @@
 //! Named limits shared by parse, hit-testing, and the editor.
 
-/// Wheel-zoom and zoom-tool lower bound.
+/// Wheel, pinch and zoom-tool lower bound.
 pub const ZOOM_MIN: f32 = 0.4;
-/// `wheel_zoom` / zoom-tool upper bound (fit_view uses `ZOOM_MAX_FIT`).
+/// `zoom_at` / zoom-tool upper bound (fit_view uses `ZOOM_MAX_FIT`).
 pub const ZOOM_MAX_WHEEL: f32 = 40.0;
 /// `fit_view` upper bound (intentionally tighter than wheel zoom).
 pub const ZOOM_MAX_FIT: f32 = 20.0;
