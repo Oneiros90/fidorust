@@ -15,6 +15,7 @@ pub struct PcbPad {
     pub pos: Point,
     pub dx: i32,
     pub dy: i32,
+    /// Drill diameter; 0 means no hole.
     pub hole: i32,
     pub style: PadStyle,
     pub layer: LayerId,
@@ -35,9 +36,12 @@ impl Geometry for PcbPad {
         self.layer = layer;
     }
     fn aabb(&self) -> Aabb {
+        // Round odd sizes outward, so a 1×1 pad still has an extent.
+        let hx = (self.dx + 1) / 2;
+        let hy = (self.dy + 1) / 2;
         Aabb {
-            min: Point::new(self.pos.x - self.dx / 2, self.pos.y - self.dy / 2),
-            max: Point::new(self.pos.x + self.dx / 2, self.pos.y + self.dy / 2),
+            min: Point::new(self.pos.x - hx, self.pos.y - hy),
+            max: Point::new(self.pos.x + hx, self.pos.y + hy),
         }
     }
     fn control_points(&self) -> Vec<Point> {
@@ -119,15 +123,15 @@ impl PropSource for PcbPad {
     fn apply(&mut self, field: PropField, value: &PropFieldValue) -> bool {
         match (field, value) {
             (PropField::SizeX, PropFieldValue::Int { value: v }) => {
-                self.dx = (*v).clamp(2, 100);
+                self.dx = (*v).clamp(1, 100);
                 true
             }
             (PropField::SizeY, PropFieldValue::Int { value: v }) => {
-                self.dy = (*v).clamp(2, 100);
+                self.dy = (*v).clamp(1, 100);
                 true
             }
             (PropField::IntDiam, PropFieldValue::Int { value: v }) => {
-                self.hole = (*v).clamp(2, 100);
+                self.hole = (*v).clamp(0, 100);
                 true
             }
             (PropField::PadStyle, PropFieldValue::PadStyle { value: v }) => {

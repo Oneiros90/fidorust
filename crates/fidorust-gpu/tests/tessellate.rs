@@ -79,6 +79,38 @@ fn tessellate_oval_pcb_pad_has_circular_hole() {
 }
 
 #[test]
+fn one_unit_pads_without_a_hole_are_solid() {
+    use fidorust_core::primitive::PadStyle;
+    for style in [PadStyle::Oval, PadStyle::Rectangular, PadStyle::RoundedRect] {
+        let mut ed = Editor::new(builtin_libraries());
+        ed.doc_mut().insert(Primitive::PcbPad(PcbPad {
+            pos: Point::new(10, 10),
+            dx: 1,
+            dy: 1,
+            hole: 0,
+            style,
+            layer: LayerId(0),
+            access: PadAccess::Both,
+        }));
+        let scene = tessellate_editor(&ed);
+        assert!(!scene.circles.is_empty() || !scene.fills.is_empty());
+        assert!(scene.circles.iter().all(|c| c.inner == 0.0));
+        assert!(scene.pad_holes.is_empty());
+
+        let svg = fidorust_gpu::export_svg(
+            &ed.doc().primitives,
+            &ed.doc().layers,
+            ed.libs(),
+            0.0,
+            &ed.doc().defaults,
+        );
+        assert!(!svg.contains("pad-hole") && !svg.contains("mask"), "{svg}");
+        // The whole pad (9.5..10.5) is on the page.
+        assert!(svg.contains(r#"viewBox="9.00 9.00 2.00 2.00""#), "{svg}");
+    }
+}
+
+#[test]
 fn dense_oval_pad_thumb_stays_compact() {
     let mut doc = parse_document("[FIDOCAD]\n").unwrap();
     for i in 0..256 {

@@ -184,10 +184,10 @@ fn field_kind(field: PropField) -> PropFieldKind {
         | PropField::Italic
         | PropField::Mirrored
         | PropField::Underlined => PropFieldKind::Bool,
-        PropField::Thickness => PropFieldKind::Int { min: 1, max: 100 },
-        PropField::SizeX | PropField::SizeY | PropField::IntDiam => {
-            PropFieldKind::Int { min: 2, max: 100 }
+        PropField::Thickness | PropField::SizeX | PropField::SizeY => {
+            PropFieldKind::Int { min: 1, max: 100 }
         }
+        PropField::IntDiam => PropFieldKind::Int { min: 0, max: 100 },
         PropField::FontHeight | PropField::FontWidth => PropFieldKind::Int { min: 2, max: 100 },
         PropField::RotationAngle => PropFieldKind::Int { min: 0, max: 359 },
         PropField::Text | PropField::FontFace => PropFieldKind::String,

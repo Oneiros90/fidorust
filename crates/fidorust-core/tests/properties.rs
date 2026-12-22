@@ -2,7 +2,7 @@
 
 use fidorust_core::geom::Point;
 use fidorust_core::layers::LayerId;
-use fidorust_core::primitive::{Line, Primitive, Rect};
+use fidorust_core::primitive::{Line, PadAccess, PadStyle, PcbPad, Primitive, Rect};
 use fidorust_core::properties::{
     apply_selection_props, selection_props_form, PropField, PropPatch,
 };
@@ -39,4 +39,35 @@ fn integration_apply_filled() {
     };
     apply_selection_props(std::slice::from_mut(&mut r), &patch);
     assert!(matches!(r, Primitive::Rect(Rect { filled: true, .. })));
+}
+
+#[test]
+fn pads_can_shrink_to_one_unit_and_have_no_hole() {
+    let mut p = Primitive::PcbPad(PcbPad {
+        pos: Point::new(10, 10),
+        dx: 18,
+        dy: 18,
+        hole: 8,
+        style: PadStyle::Oval,
+        layer: LayerId(1),
+        access: PadAccess::Both,
+    });
+    let mut apply = |size, hole| {
+        let patch = PropPatch {
+            size_x: Some(size),
+            size_y: Some(size),
+            int_diam: Some(hole),
+            ..Default::default()
+        };
+        apply_selection_props(std::slice::from_mut(&mut p), &patch);
+        match &p {
+            Primitive::PcbPad(pad) => (pad.dx, pad.dy, pad.hole),
+            _ => unreachable!(),
+        }
+    };
+    assert_eq!(apply(1, 0), (1, 1, 0));
+    assert_eq!(apply(0, -1), (1, 1, 0), "below the minimum");
+
+    let bb = p.aabb();
+    assert!(bb.width() >= 1 && bb.height() >= 1, "{bb:?}");
 }
