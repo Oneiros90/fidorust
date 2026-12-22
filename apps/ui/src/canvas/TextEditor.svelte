@@ -1,33 +1,51 @@
+<!--
+	Caret and selection of the text being edited in place. The characters are those of the canvas,
+	so that they look the same as when the text is not being edited; the field on top is transparent
+	and only has to keep the same cells.
+-->
 <script lang="ts">
 	import { focusAndSelect } from '../lib/focus';
+	import { monoAdvance } from '../lib/textEdit';
 	import { untrack } from 'svelte';
 
 	let {
 		text,
 		x,
 		y,
-		fontSize,
-		charWidth,
+		cellHeight,
+		cellWidth,
 		angle,
-		italic,
 		mirrored,
+		onType,
 		onCommit,
 		onCancel
 	}: {
 		text: string;
 		x: number;
 		y: number;
-		fontSize: number;
-		charWidth: number;
+		cellHeight: number;
+		cellWidth: number;
+		/** Degrees, counterclockwise. */
 		angle: number;
-		italic: boolean;
 		mirrored: boolean;
+		/** Returns whether the canvas draws the text. */
+		onType: (value: string) => boolean;
 		onCommit: (value: string) => void;
 		onCancel: () => void;
 	} = $props();
 
 	let value = $state(untrack(() => text));
+	let drawn = $state(true);
+	let advance = $state(0.6);
 	let closed = false;
+
+	function attach(node: HTMLInputElement) {
+		untrack(() => {
+			advance = monoAdvance(getComputedStyle(node).fontFamily);
+			drawn = onType(value);
+		});
+		focusAndSelect(node);
+	}
 
 	function commit() {
 		if (closed) return;
@@ -41,28 +59,32 @@
 		onCancel();
 	}
 
-	const letterSpacing = $derived(charWidth - fontSize * 0.6);
-	const width = $derived(Math.max(1, [...value].length + 1) * charWidth + 4);
-	const transform = $derived(`rotate(${angle}deg) scaleX(${mirrored ? -1 : 1})`);
+	const letterSpacing = $derived(cellWidth - cellHeight * advance);
+	const width = $derived(([...value].length + 1) * cellWidth);
+	const transform = $derived(`rotate(${-angle}deg) scaleX(${mirrored ? -1 : 1})`);
 </script>
 
 <input
-	{@attach focusAndSelect}
+	{@attach attach}
 	bind:value
-	class="scene-text"
+	class={['scene-text', drawn && 'drawn']}
 	aria-label="Edit text"
+	spellcheck="false"
+	autocomplete="off"
 	style:left="{x}px"
 	style:top="{y}px"
 	style:width="{width}px"
-	style:font-size="{fontSize}px"
+	style:height="{cellHeight}px"
+	style:font-size="{cellHeight}px"
 	style:letter-spacing="{letterSpacing}px"
-	style:font-style={italic ? 'italic' : 'normal'}
 	style:transform
+	oninput={() => (drawn = onType(value))}
 	onkeydown={(e) => {
 		e.stopPropagation();
 		if (e.key === 'Enter') {
 			e.preventDefault();
-			commit();
+			// The Enter that opened the editor may still be held down.
+			if (!e.repeat) commit();
 		} else if (e.key === 'Escape') {
 			e.preventDefault();
 			cancel();
@@ -75,15 +97,29 @@
 	.scene-text {
 		position: absolute;
 		z-index: var(--z-flyout);
+		box-sizing: border-box;
 		margin: 0;
-		padding: 0 2px;
-		border: 1px dashed var(--accent);
-		border-radius: 2px;
-		background: var(--canvas-bg);
+		padding: 0;
+		border: 0;
+		border-radius: 0;
+		outline: 1px dashed var(--accent);
+		outline-offset: 2px;
+		background: transparent;
 		color: var(--fg);
 		font-family: var(--mono);
+		font-variant-ligatures: none;
+		text-rendering: geometricPrecision;
 		line-height: 1;
 		transform-origin: 0 0;
 		caret-color: var(--accent);
+	}
+	.drawn {
+		color: transparent;
+	}
+	.scene-text::selection {
+		background: color-mix(in srgb, var(--accent) 35%, transparent);
+	}
+	.drawn::selection {
+		color: transparent;
 	}
 </style>

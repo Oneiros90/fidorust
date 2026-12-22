@@ -1,9 +1,9 @@
 //! Rename, explode, and translate component instances.
 
-use super::expand::expand_primitive;
+use super::expand::explode_where;
 use super::{component_full_name, ComponentDef, Library, LibrarySet};
 use crate::geom::Point;
-use crate::primitive::{ComponentRef, Primitive};
+use crate::primitive::Primitive;
 
 pub fn rewrite_component_names(prims: &mut [Primitive], from: &str, to: &str) {
     for p in prims {
@@ -90,17 +90,11 @@ pub fn explode_library_instances(
 
 /// Replace every instance of `full_name` with its expanded primitives.
 pub fn explode_named(prims: &mut Vec<Primitive>, full_name: &str, libs: &LibrarySet) {
-    let mut out = Vec::with_capacity(prims.len());
-    for p in prims.drain(..) {
-        if let Primitive::Component(ComponentRef { name, .. }) = &p {
-            if name.eq_ignore_ascii_case(full_name) {
-                out.extend(expand_primitive(&p, libs));
-                continue;
-            }
-        }
-        out.push(p);
-    }
-    *prims = out;
+    explode_where(
+        prims,
+        libs,
+        |_, p| matches!(p, Primitive::Component(c) if c.name.eq_ignore_ascii_case(full_name)),
+    );
 }
 
 pub fn explode_named_everywhere(

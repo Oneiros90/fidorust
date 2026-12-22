@@ -5,6 +5,7 @@ import { loadRecents, type RecentEntry } from '../lib/recentFiles';
 import { loadSession, type SessionState } from '../lib/sessionStore';
 import { decodeProject } from '../lib/shareCodec';
 import { parsePropForm, type PropPatch } from '../lib/propForm';
+import { parseEdit } from '../lib/textEdit';
 import { registerSystemMonospace } from '../lib/systemFonts';
 import { defaultStatus } from './engineTypes';
 import type { ComponentCursor } from './engineTypes';
@@ -463,24 +464,15 @@ export class AppSession {
 		this.dialogs.open({ kind: 'properties', fields });
 	};
 
+	/** Edit the label of the selected object, creating it when there is none. */
 	beginRename = () => {
-		if (!this.engine || this.ui.nameEdit) return;
-		const session = JSON.parse(this.engine.query((app) => app.name_edit_json())) as {
-			name: string;
-			wx: number;
-			wy: number;
-		} | null;
-		if (session) this.ui.nameEdit = { pane: this.status.active_pane ?? 0, ...session };
-	};
-
-	commitRename = (name: string) => {
-		if (!this.ui.nameEdit) return;
-		this.ui.nameEdit = null;
-		this.applyProperties({ instanceName: name });
-	};
-
-	cancelRename = () => {
-		this.ui.nameEdit = null;
+		if (!this.engine || this.ui.textEdit) return;
+		let raw = 'null';
+		this.engine.mutate((app) => {
+			raw = app.begin_label_edit();
+		});
+		const edit = parseEdit(raw);
+		if (edit) this.ui.textEdit = { ...edit, pane: this.status.active_pane ?? 0 };
 	};
 
 	openAutoroute = () => {

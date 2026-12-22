@@ -29,7 +29,11 @@
 		onCancel: () => void;
 	} = $props();
 
-	const FULL_WIDTH: PropFieldId[] = ['instanceName', 'text', 'useComponentLayers', 'padReach'];
+	const FULL_WIDTH: PropFieldId[] = ['text', 'useComponentLayers', 'padReach'];
+
+	/** Shown as plain text: it is changed on the label, not here. */
+	const nameField = $derived(fields.some((f) => f.id === 'name'));
+	const editable = $derived(fields.filter((f) => f.id !== 'name'));
 
 	let edit = $state<Partial<Record<PropFieldId, PropFieldValue>>>(
 		untrack(() => Object.fromEntries(fields.map((f) => [f.id, f.value])))
@@ -68,12 +72,6 @@
 	}
 
 	function setValue(id: PropFieldId, kind: PropFieldKind['kind'], raw: string) {
-		// Emptying the name removes it. If the selection has different names, an empty box
-		// means "leave them alone", as when the dialog opened.
-		if (id === 'instanceName' && raw === '' && !startsUnset(id)) {
-			edit[id] = { state: 'string', value: '' };
-			return;
-		}
 		if (raw === '') {
 			edit[id] = { state: 'unset' };
 			return;
@@ -99,7 +97,19 @@
 	onSubmit={apply}
 >
 	<div class="form">
-		{#each fields as field (field.id)}
+		{#if nameField}
+			<div class="full name">
+				{t.propName}
+				{#if startsUnset('name')}
+					<span class="muted">{t.indeterminate}</span>
+				{:else if getValue('name')}
+					<strong>{getValue('name')}</strong>
+				{:else}
+					<span class="muted">{t.propNoName}</span>
+				{/if}
+			</div>
+		{/if}
+		{#each editable as field (field.id)}
 			<label
 				class={[
 					FULL_WIDTH.includes(field.id) && 'full',
@@ -244,6 +254,18 @@
 	input[type='number'],
 	input[type='text'] {
 		width: 100%;
+	}
+	.name {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		font-size: 13px;
+	}
+	.name strong {
+		overflow-wrap: anywhere;
+	}
+	.muted {
+		color: var(--fg-muted);
 	}
 	.off {
 		color: var(--fg-muted);

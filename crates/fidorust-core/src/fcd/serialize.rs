@@ -1,6 +1,7 @@
 //! Serialize a document back to FidoCAD 0.96 text (CRLF, omit layer 0 except TY).
 
 use crate::document::{Document, PrimitiveDefaults, Sheet};
+use crate::labels::compact_ids;
 use crate::layers::LayerInfo;
 use crate::library::{
     explode_user_components_in_document, fold_user_components_in_document, Library, LibrarySet,
@@ -12,7 +13,18 @@ use crate::primitive::{
 
 use super::tokens::{font_token, plus_spaces, push_layer};
 
-/// The object's line, plus an `NM` line when the user named it.
+/// One after the other, with an `LB` line after both ends of each label tie.
+fn push_primitives(out: &mut String, prims: &[Primitive]) {
+    let ids = compact_ids(prims);
+    for (i, p) in prims.iter().enumerate() {
+        out.push_str(&serialize_primitive(p));
+        if let Some(id) = ids.get(&i) {
+            out.push_str(&format!("LB {id}\r\n"));
+        }
+    }
+}
+
+/// The primitive's own line. A label tie needs the whole list: see [`push_primitives`].
 pub fn serialize_primitive(p: &Primitive) -> String {
     let mut s = String::new();
     match p {
@@ -134,6 +146,7 @@ pub fn serialize_primitive(p: &Primitive) -> String {
             font,
             text,
             simple,
+            ..
         }) => {
             if *simple {
                 s.push_str(&format!("TE {} {} {}\r\n", pos.x, pos.y, text));
@@ -178,9 +191,6 @@ pub fn serialize_primitive(p: &Primitive) -> String {
                 s.push_str("\r\n");
             }
         }
-    }
-    if let Some(name) = p.instance_name() {
-        s.push_str(&format!("NM {name}\r\n"));
     }
     s
 }
@@ -342,9 +352,7 @@ fn serialize_document_body(doc: &Document, libs: Option<&LibrarySet>) -> String 
             out.push_str("]\r\n");
         }
         out.push_str(&serialize_project_settings_for(doc, sheet));
-        for p in &sheet.primitives {
-            out.push_str(&serialize_primitive(p));
-        }
+        push_primitives(&mut out, &sheet.primitives);
     }
     out.push_str(&serialize_pcb_ext(doc));
     if let Some(libs) = libs {
@@ -418,17 +426,13 @@ pub fn serialize_library(lib: &Library) -> String {
         out.push(' ');
         out.push_str(&c.name);
         out.push_str("]\r\n");
-        for p in &c.primitives {
-            out.push_str(&serialize_primitive(p));
-        }
+        push_primitives(&mut out, &c.primitives);
     }
     out
 }
 
 pub fn serialize_clipboard(prims: &[Primitive]) -> String {
     let mut out = String::from("[FIDOCAD]\r\n");
-    for p in prims {
-        out.push_str(&serialize_primitive(p));
-    }
+    push_primitives(&mut out, prims);
     out
 }

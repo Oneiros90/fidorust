@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use super::expand::expand_primitive;
+use super::expand::explode_where;
 use super::rewrite::rewrite_component_names_map;
 use super::{component_full_name, ComponentDef, LibraryKind, LibrarySet, PROJECT_STEM};
 use crate::document::Document;
@@ -162,7 +162,7 @@ fn seed_component(name: &str) -> Primitive {
         standard: false,
         layer: LayerId(0),
         use_component_layers: true,
-        instance_name: String::new(),
+        label_id: None,
     })
 }
 
@@ -257,20 +257,13 @@ pub fn fold_user_components_into_project(
 }
 
 fn explode_local_refs(prims: &mut Vec<Primitive>, libs: &LibrarySet) {
-    let mut out = Vec::with_capacity(prims.len());
-    for p in prims.drain(..) {
-        if let Primitive::Component(ComponentRef { name, .. }) = &p {
-            if libs
-                .lookup(name)
-                .is_some_and(|(lib, _)| lib.kind == LibraryKind::Local)
-            {
-                out.extend(expand_primitive(&p, libs));
-                continue;
-            }
-        }
-        out.push(p);
-    }
-    *prims = out;
+    explode_where(prims, libs, |_, p| {
+        let Primitive::Component(c) = p else {
+            return false;
+        };
+        libs.lookup(&c.name)
+            .is_some_and(|(lib, _)| lib.kind == LibraryKind::Local)
+    });
 }
 
 /// Expand every user-library instance in the drawing and project defs (clone).
@@ -397,7 +390,7 @@ fn component_refs_match(a: &ComponentRef, b: &ComponentRef) -> bool {
         && a.layer == b.layer
         && a.use_component_layers == b.use_component_layers
         && a.standard == b.standard
-        && a.instance_name == b.instance_name
+        && a.label_id == b.label_id
         && macro_code(&a.name).eq_ignore_ascii_case(macro_code(&b.name))
 }
 

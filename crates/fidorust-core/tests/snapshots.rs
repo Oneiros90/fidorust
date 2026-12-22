@@ -106,6 +106,7 @@ fn snapshot_selection_props_mixed() {
         font: DEFAULT_FONT.into(),
         text: "AB".into(),
         simple: false,
+        label_id: None,
     });
     let pad = Primitive::PcbPad(PcbPad {
         pos: Point::new(0, 0),
@@ -115,7 +116,7 @@ fn snapshot_selection_props_mixed() {
         style: fidorust_core::PadStyle::Oval,
         layer: LayerId(2),
         access: PadAccess::Both,
-        instance_name: String::new(),
+        label_id: None,
     });
     let homogeneous = selection_props_form(&[&rect, &rect]);
     let mixed = selection_props_form(&[&line, &rect]);
@@ -173,6 +174,7 @@ fn snapshot_primitive_json_shapes() {
             font: DEFAULT_FONT.into(),
             text: "Hi".into(),
             simple: false,
+            label_id: None,
         }),
         Primitive::Connection(Connection {
             pos: Point::new(7, 8),
@@ -192,7 +194,7 @@ fn snapshot_primitive_json_shapes() {
             style: fidorust_core::PadStyle::RoundedRect,
             layer: LayerId(1),
             access: PadAccess::Both,
-            instance_name: String::new(),
+            label_id: None,
         }),
         Primitive::Component(ComponentRef {
             pos: Point::new(10, 20),
@@ -202,7 +204,7 @@ fn snapshot_primitive_json_shapes() {
             standard: true,
             layer: LayerId(0),
             use_component_layers: false,
-            instance_name: String::new(),
+            label_id: None,
         }),
     ];
     common::assert_snapshot(

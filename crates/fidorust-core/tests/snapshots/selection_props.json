@@ -38,17 +38,6 @@
   ],
   "pad": [
     {
-      "id": "instanceName",
-      "kind": {
-        "kind": "string"
-      },
-      "readOnly": false,
-      "value": {
-        "state": "string",
-        "value": ""
-      }
-    },
-    {
       "id": "sizeX",
       "kind": {
         "kind": "int",

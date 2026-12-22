@@ -5,10 +5,10 @@ mod rewrite;
 mod save;
 
 pub use expand::{
-    expand_component, expand_primitive, expand_with_names, expanded_aabb, max_used_layer_index,
-    paint_primitives, primitives_use_nonzero_layers, unresolved_component_count,
-    unresolved_components, NameSpan,
+    expand_component, expand_primitive, expanded_aabb, max_used_layer_index, paint_primitives,
+    primitives_use_nonzero_layers, unresolved_component_count, unresolved_components,
 };
+pub(crate) use expand::{explode_where, labelled_parts};
 pub use rewrite::{
     explode_library_instances, explode_named, explode_named_everywhere, rewrite_component_names,
     rewrite_component_names_in_libs, rewrite_component_names_map, rewrite_library_stem,

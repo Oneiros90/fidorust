@@ -20,7 +20,7 @@ pub fn tessellate_input_pane<'a>(
         libs: ed.libs(),
         selected: ed.pane_selected(pane),
         hover: ed.pane_hover_index(pane),
-        editing_text: if active { ed.editing_text() } else { None },
+        text_in_edit: if active { ed.text_in_edit() } else { None },
         hide_component_origin: ed.hide_component_origin(),
         defaults: &ed.doc().defaults,
         stroke_w: ed.doc().stroke_width(),
@@ -44,6 +44,7 @@ pub fn tessellate_input_pane<'a>(
         tool: ed.tool(),
         ruler_segments: if active { ed.ruler_segments() } else { &[] },
         view: ed.view_overlay_for_pane(pane),
+        label_lines: ed.pane_label_lines(pane),
     }
 }
 

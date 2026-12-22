@@ -4,7 +4,6 @@ mod bezier;
 mod component;
 mod connection;
 mod ellipse;
-mod instance_name;
 mod line;
 mod pad;
 mod pcb_board;
@@ -20,7 +19,6 @@ pub use bezier::Bezier;
 pub use component::ComponentRef;
 pub use connection::Connection;
 pub use ellipse::Ellipse;
-pub use instance_name::clean_instance_name;
 pub use line::Line;
 pub use pad::{PadAccess, PadStyle};
 pub use pcb_board::PcbBoard;
@@ -141,7 +139,7 @@ impl Primitive {
         Self::Pin(Pin {
             pos,
             layer,
-            instance_name: String::new(),
+            label_id: None,
         })
     }
     pub fn connection(pos: Point, layer: LayerId) -> Self {
@@ -311,7 +309,7 @@ impl Primitive {
         }
     }
 
-    /// Component instances, pads and pins can have a name.
+    /// Component instances, pads and pins can have a label that names them.
     pub fn is_nameable(&self) -> bool {
         matches!(
             self,
@@ -319,27 +317,27 @@ impl Primitive {
         )
     }
 
-    /// Name the user gave this object: only component instances, pads and pins have one.
-    pub fn instance_name(&self) -> Option<&str> {
+    /// Id shared by a label and the object it names (see [`crate::labels`]).
+    pub fn label_id(&self) -> Option<u32> {
         match self {
-            Primitive::Component(c) => Some(&c.instance_name),
-            Primitive::PcbPad(p) => Some(&p.instance_name),
-            Primitive::Pin(p) => Some(&p.instance_name),
+            Primitive::Component(c) => c.label_id,
+            Primitive::PcbPad(p) => p.label_id,
+            Primitive::Pin(p) => p.label_id,
+            Primitive::Text(t) => t.label_id,
             _ => None,
         }
-        .map(String::as_str)
-        .filter(|s| !s.is_empty())
     }
 
-    /// Returns `false` for objects that cannot be named.
-    pub fn set_instance_name(&mut self, name: &str) -> bool {
+    /// Returns `false` for primitives that can be neither a label nor a named object.
+    pub fn set_label_id(&mut self, id: Option<u32>) -> bool {
         let slot = match self {
-            Primitive::Component(c) => &mut c.instance_name,
-            Primitive::PcbPad(p) => &mut p.instance_name,
-            Primitive::Pin(p) => &mut p.instance_name,
+            Primitive::Component(c) => &mut c.label_id,
+            Primitive::PcbPad(p) => &mut p.label_id,
+            Primitive::Pin(p) => &mut p.label_id,
+            Primitive::Text(t) => &mut t.label_id,
             _ => return false,
         };
-        *slot = clean_instance_name(name);
+        *slot = id;
         true
     }
 

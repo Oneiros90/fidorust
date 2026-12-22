@@ -17,6 +17,8 @@ impl Rgb {
     pub const ACCENT_WHITE: Self = Self([59.0 / 255.0, 142.0 / 255.0, 234.0 / 255.0]);
     pub const PREVIEW_WHITE: Self = Self([90.0 / 255.0, 163.0 / 255.0, 235.0 / 255.0]);
     pub const SELECTION_WHITE: Self = Self([59.0 / 255.0, 142.0 / 255.0, 234.0 / 255.0]);
+    /// Dashed line between a label and what it names; readable on every canvas.
+    pub const LABEL_LINE: Self = Self([0.90, 0.13, 0.13]);
     /// How much white to mix into a hovered primitive's layer colour (`0` = none, `1` = white).
     pub const HOVER_LIGHTEN: f32 = 0.15;
 

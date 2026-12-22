@@ -6,6 +6,7 @@
 
 mod draft;
 pub mod font;
+mod label_lines;
 #[cfg(target_arch = "wasm32")]
 pub mod renderer;
 mod ruler;

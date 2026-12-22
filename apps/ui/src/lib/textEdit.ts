@@ -1,5 +1,5 @@
 import type { TextEdit } from '../app/engineTypes';
-import { styleHasItalic, styleHasMirrored } from './textStyle';
+import { styleHasMirrored } from './textStyle';
 
 export type { TextEdit };
 
@@ -45,15 +45,23 @@ export function dblClickOpensProperties(raw: string): boolean {
 	}
 }
 
+/** Box of the text in CSS pixels, with the cell sizes and the angle the canvas draws it with. */
 export function textOverlayLayout(edit: TextEdit, scale: number) {
 	return {
 		x: edit.screenX / scale,
 		y: edit.screenY / scale,
-		fontSize: Math.max(8, (edit.sy * edit.zoom) / scale),
-		charWidth: Math.max(4, (edit.sx * edit.zoom) / scale),
+		cellHeight: (Math.max(2, edit.sy) * edit.zoom) / scale,
+		cellWidth: (Math.max(1.5, edit.sx) * edit.zoom) / scale,
 		angle: edit.angle,
-		italic: styleHasItalic(edit.style),
 		mirrored: styleHasMirrored(edit.style),
 		text: edit.text
 	};
+}
+
+/** Width of a character of a monospace `family`, for a font size of 1. */
+export function monoAdvance(family: string): number {
+	const ctx = document.createElement('canvas').getContext('2d');
+	if (!ctx) return 0.6;
+	ctx.font = `100px ${family}`;
+	return ctx.measureText('0').width / 100 || 0.6;
 }

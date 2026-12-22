@@ -208,7 +208,8 @@ export const it: typeof en = {
 	yes: 'Sì',
 	no: 'No',
 	rename: 'Rinomina',
-	propInstanceName: 'Nome',
+	propName: 'Nome',
+	propNoName: 'Nessun nome. Seleziona l’elemento e premi Invio per assegnarlo.',
 	propFilled: 'Pieno',
 	propUseComponentLayers: 'Usa layer del componente',
 	propUseComponentLayersTooltip:

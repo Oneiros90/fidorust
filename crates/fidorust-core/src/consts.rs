@@ -23,6 +23,8 @@ pub const COMPONENT_MAX_DEPTH: u8 = 8;
 /// Default `TY` font size inserted by the Text tool (`TE` parse uses 5 — keep both).
 pub const DEFAULT_TEXT_SY: i32 = 4;
 pub const DEFAULT_TEXT_SX: i32 = 3;
+/// Space between an object and the label created for it, in LU.
+pub const LABEL_GAP: i32 = 3;
 /// Default schematic stroke in hundredths of LU (`25` = 0.25 LU).
 pub const DEFAULT_STROKE_HUNDREDTHS: i32 = 25;
 pub const STROKE_HUNDREDTHS_MIN: i32 = 1;

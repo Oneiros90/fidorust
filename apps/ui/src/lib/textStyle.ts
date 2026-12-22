@@ -4,10 +4,6 @@ export const STYLE_ITALIC = 2;
 export const STYLE_MIRRORED = 4;
 export const STYLE_UNDERLINE = 8;
 
-export function styleHasItalic(style: number): boolean {
-	return (style & STYLE_ITALIC) !== 0;
-}
-
 export function styleHasMirrored(style: number): boolean {
 	return (style & STYLE_MIRRORED) !== 0;
 }

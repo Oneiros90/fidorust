@@ -111,7 +111,7 @@ fn link_edit_and_pad_move_share_one_undo_step() {
         style: fidorust_core::PadStyle::Oval,
         layer: LayerId(0),
         access: PadAccess::Both,
-        instance_name: String::new(),
+        label_id: None,
     }));
     ed.doc_mut().pad_links = vec![link(&name, &name, 10, 20)];
     ed.snapshot_sheet_undo();

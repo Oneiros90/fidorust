@@ -5,7 +5,7 @@ mod libs;
 
 use super::{history::HistoryOp, Drag, Editor, PaneState, Tool};
 use crate::geom::{Point, Transform};
-use crate::library::Library;
+use crate::library::{explode_where, Library};
 use crate::primitive::{ComponentRef, Primitive};
 
 #[derive(Clone, Debug)]
@@ -47,12 +47,10 @@ impl Editor {
         } else {
             self.push_undo();
         }
-        self.selected.clear();
-        for mut p in prims.drain(..) {
+        for p in &mut prims {
             p.set_layer(self.doc.layers.clamp_id(p.layer()));
-            let i = self.doc.insert(p);
-            self.selected.push(i);
         }
+        self.selected = self.insert_copies(prims);
         Ok(())
     }
 
@@ -65,23 +63,12 @@ impl Editor {
             return;
         }
         self.push_undo();
-        let mut out = Vec::new();
-        let mut new_sel = Vec::new();
-        for (i, p) in self.doc.primitives.iter().enumerate() {
-            if set.contains(&i) {
-                if p.is_component() {
-                    for q in crate::library::expand_primitive(p, &self.libs) {
-                        new_sel.push(out.len());
-                        out.push(q);
-                    }
-                    continue;
-                }
-                new_sel.push(out.len());
-            }
-            out.push(p.clone());
-        }
-        self.doc.primitives = out;
-        self.selected = new_sel;
+        let from = explode_where(&mut self.doc.primitives, &self.libs, |i, p| {
+            p.is_component() && set.contains(&i)
+        });
+        self.selected = (0..from.len())
+            .filter(|&i| set.contains(&from[i]))
+            .collect();
     }
 
     pub fn can_split_component(&self) -> bool {
@@ -308,7 +295,7 @@ impl Editor {
             standard,
             layer: self.layer,
             use_component_layers: true,
-            instance_name: String::new(),
+            label_id: None,
         })))
     }
 

@@ -2,6 +2,7 @@
 
 use super::{Drag, Editor};
 use crate::geom::Point;
+use crate::labels::{compact_label_ids, LabelIds};
 use crate::layers::LayerId;
 use crate::library::{expand_primitive, translate_primitives};
 use crate::primitive::{ComponentRef, Primitive, STYLE_MIRRORED};
@@ -26,17 +27,20 @@ impl Editor {
             .collect()
     }
 
+    /// Add copies to the sheet and return their indices. Labels copied with their object name
+    /// the copy; a label or an object copied alone is no longer tied.
+    pub(super) fn insert_copies(&mut self, mut copies: Vec<Primitive>) -> Vec<usize> {
+        LabelIds::after(&self.doc.primitives).renumber(&mut copies);
+        copies.into_iter().map(|p| self.doc.insert(p)).collect()
+    }
+
     pub(super) fn insert_translated_clones(&mut self, dx: i32, dy: i32) {
         let mut clones = self.clone_selected();
         if clones.is_empty() {
             return;
         }
         translate_primitives(&mut clones, dx, dy);
-        self.selected.clear();
-        for p in clones {
-            let i = self.doc.insert(p);
-            self.selected.push(i);
-        }
+        self.selected = self.insert_copies(clones);
     }
 
     fn insert_clones_keeping_selection(&mut self, dx: i32, dy: i32) {
@@ -45,9 +49,7 @@ impl Editor {
             return;
         }
         translate_primitives(&mut clones, dx, dy);
-        for p in clones {
-            self.doc.insert(p);
-        }
+        self.insert_copies(clones);
     }
 
     /// Stamp a copy at the dragged selection. Keeps dragging the originals.
@@ -166,6 +168,7 @@ impl Editor {
         for i in sel {
             self.doc.remove(i);
         }
+        compact_label_ids(&mut self.doc.primitives);
         self.selected.clear();
         crate::ext::emit_edit(self, crate::ext::EditEvent::GeometryEnd);
     }
@@ -301,11 +304,7 @@ impl Editor {
             return true;
         }
         self.push_undo();
-        self.selected.clear();
-        for p in prims {
-            let i = self.doc.insert(p);
-            self.selected.push(i);
-        }
+        self.selected = self.insert_copies(prims);
         true
     }
 

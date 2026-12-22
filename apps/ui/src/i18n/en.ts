@@ -207,7 +207,8 @@ export const en = {
 	yes: 'Yes',
 	no: 'No',
 	rename: 'Rename',
-	propInstanceName: 'Name',
+	propName: 'Name',
+	propNoName: 'No name. Select the object and press Enter to add one.',
 	propFilled: 'Filled',
 	propUseComponentLayers: 'Use component layers',
 	propUseComponentLayersTooltip:

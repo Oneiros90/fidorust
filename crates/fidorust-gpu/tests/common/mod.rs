@@ -16,7 +16,7 @@ pub fn tessellate_input<'a>(ed: &'a Editor, viewport: Option<(f32, f32)>) -> Tes
         libs: ed.libs(),
         selected: ed.selected(),
         hover: ed.hover_index(),
-        editing_text: ed.editing_text(),
+        text_in_edit: ed.text_in_edit(),
         hide_component_origin: ed.hide_component_origin(),
         defaults: &ed.doc().defaults,
         stroke_w: ed.doc().stroke_width(),
@@ -34,6 +34,7 @@ pub fn tessellate_input<'a>(ed: &'a Editor, viewport: Option<(f32, f32)>) -> Tes
         tool: ed.tool(),
         ruler_segments: ed.ruler_segments(),
         view: ed.view_overlay(),
+        label_lines: ed.pane_label_lines(ed.active_pane()),
     }
 }
 

@@ -49,8 +49,9 @@ export function ensureLegacyPaneApi(app: WasmApp): WasmApp {
 	fill('set_pane_view', (_pane, zoom, panX, panY) => a.set_view(zoom, panX, panY));
 	fill('set_pane_sheet', () => {});
 	fill('set_split', () => {});
-	fill('name_edit_json', () => 'null');
-	fill('name_labels_json_on', () => '[]');
+	fill('begin_label_edit', () => 'null');
+	fill('set_typed_text', () => false);
+	fill('set_show_label_lines', () => false);
 	fill('set_snap_bypass', () => false);
 	fill('apply_sheet_settings', (json) => a.apply_project_settings(json));
 	fill('add_sheet_on', () => (typeof a.add_sheet === 'function' ? a.add_sheet() : 0));

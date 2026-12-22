@@ -99,7 +99,8 @@ export const APP_SHORTCUTS: Shortcut[] = [
 			// Enter on a focused button presses it.
 			if (e.target instanceof Element && e.target.closest('button, a, [role="button"]')) return;
 			e.preventDefault();
-			app.beginRename();
+			// The Enter that confirmed the last edit may still be held down.
+			if (!e.repeat) app.beginRename();
 		}
 	},
 	{

@@ -170,7 +170,7 @@ impl Editor {
                     style: self.doc.defaults.pad.style,
                     layer: self.layer,
                     access: PadAccess::Both,
-                    instance_name: String::new(),
+                    label_id: None,
                 }));
             }
             Tool::Text => {
@@ -186,6 +186,7 @@ impl Editor {
                     font: text.font.clone(),
                     text: self.pending_text.clone(),
                     simple: false,
+                    label_id: None,
                 }));
             }
             Tool::Component => {

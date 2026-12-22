@@ -65,7 +65,7 @@ You do not need to memorise these. They are listed so that a pasted block looks 
 | `TY` | Normal text (size, angle, font, layer) |
 | `PL` | PCB track (with width) |
 | `PA` | PCB pad |
-| `NM` | Name of the component, pad or pin on the line above |
+| `LB` | Ties a label to the component, pad or pin it names |
 | `MC` | Library component (FidoCAD opcode; historically called a “macro”). Optional trailing layer: present → instance belongs to that layer; absent → use the definition’s layers. |
 
 A small complete example:
@@ -206,31 +206,34 @@ A lone `CN 045` is the old form: every instance of that name is one node. Progra
 
 ---
 
-## Component, pad and pin names (`NM`)
+## Labels of components, pads and pins (`LB`)
 
-You can give a name to a component instance, a PCB pad or a pin in its properties (`R1`, `Output stage`, `GND`). FidoRust shows it in a tooltip when the cursor is over the object. It is not part of the drawing, so it is never printed or exported.
+The name of a component instance, a PCB pad or a pin is a normal text (`TY`) on the drawing. FidoRust keeps an association between the two: select the object and press Enter to create its label, or to edit the one it has. The label can be moved, styled and put on any layer like any other text, and it is printed and exported.
 
 ```text
-NM <name…>
+LB <number>
 ```
 
-- Written on the line right after the `MC`, `PA` or `PN` it names. The name is the rest of the line (spaces allowed).
-- Written only when the object has a name, so unnamed objects are stored exactly as before.
-- An `NM` line that does not directly follow an `MC`, `PA` or `PN` is skipped.
-- It works the same way in clipboard fragments and in library definitions. On the sheet, the pads, pins and components inside an instance show the names they have in its definition.
+- Written on the line right after the `MC`, `PA` or `PN`, and again right after the text that names it. The two lines with the same number form the pair.
+- Written only for associated objects and texts, so everything else is stored exactly as before.
+- Numbers start from 1 in each sheet, component definition and clipboard fragment. They are assigned again on every save.
+- An object has one label and a label names one object. If a number is repeated, the first object and the first text with it are the pair. A number without its other half is ignored, and so is an `LB` line in any other place.
+- Deleting the label or the object ends the association. The other one stays on the drawing.
 
 Example:
 
 ```text
 MC 40 30 0 0 080
-NM R1
-PA 80 30 18 18 8 0 1
-NM Output +
+LB 1
+TY 60 28 4 3 0 0 0 * R1
+LB 1
 PN 20 30
-NM TP1
+LB 2
+TY 24 28 4 3 0 0 3 * TP1
+LB 2
 ```
 
-The name has its own line so that `MC` and `PA` lines stay exactly as older programs expect them. Programs that do not know `NM` skip the unknown line and still load the object. Saving from those programs drops the name. `PN` is a FidoRust command too: programs that do not know it do not show the pin.
+The association has its own lines so that `MC`, `PA` and `TY` lines stay exactly as older programs expect them. Programs that do not know `LB` skip the unknown lines and still show the object and its label as separate things. Saving from those programs drops the association. `PN` is a FidoRust command too: programs that do not know it do not show the pin.
 
 ---
 

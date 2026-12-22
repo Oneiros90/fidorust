@@ -3,6 +3,7 @@
 use super::is_valid_component_key;
 use super::Editor;
 use crate::document::Document;
+use crate::labels::compact_label_ids;
 use crate::library::{
     component_full_name, embed_user_component, embed_user_components_in_primitives,
     explode_named_everywhere, rewrite_component_names, rewrite_component_names_in_libs,
@@ -60,6 +61,9 @@ impl Editor {
                 remaining.push(p.clone());
             }
         }
+        // A label left on one side of the new component is no longer tied.
+        compact_label_ids(&mut body);
+        compact_label_ids(&mut remaining);
         translate_primitives(
             &mut body,
             COMPONENT_ORIGIN.x - origin.x,
@@ -100,7 +104,7 @@ impl Editor {
             standard: false,
             layer: self.layer,
             use_component_layers: false,
-            instance_name: String::new(),
+            label_id: None,
         }));
         let new_index = remaining.len() - 1;
         self.doc.primitives = remaining;

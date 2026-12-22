@@ -7,6 +7,7 @@ pub mod ext;
 pub mod fcd;
 pub mod geom;
 pub mod hit;
+pub mod labels;
 pub mod layers;
 pub mod library;
 pub mod primitive;
@@ -17,8 +18,9 @@ pub use document::{
     ProjectSettings, ShapeDefaults, Sheet, TextDefaults, DEFAULT_SHEET_NAME,
 };
 pub use editor::{
-    CanvasPalette, CanvasTheme, DblClickAction, Editor, EditorError, OverlayMarker, OverlayPad,
-    OverlayStroke, OverlayTint, PaneState, SameTarget, TextEditSession, Tool, ViewOverlay,
+    CanvasPalette, CanvasTheme, DblClickAction, Editor, EditorError, LabelLine, OverlayMarker,
+    OverlayPad, OverlayStroke, OverlayTint, PaneState, SameTarget, TextEditSession, Tool,
+    ViewOverlay,
 };
 pub use fcd::{
     parse_document, parse_document_with_project_library, parse_library, serialize_document,

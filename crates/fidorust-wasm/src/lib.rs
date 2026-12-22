@@ -283,6 +283,23 @@ impl App {
         }
     }
 
+    /// Edit the selected text, or the label of the selected component, pad or pin, creating it
+    /// when there is none.
+    #[wasm_bindgen]
+    pub fn begin_label_edit(&mut self) -> String {
+        match self.editor.begin_label_edit() {
+            Some(session) => text_edit_json(&self.editor, session),
+            None => "null".into(),
+        }
+    }
+
+    /// Draw `text` in place of the text being edited. False when there is none.
+    #[wasm_bindgen]
+    pub fn set_typed_text(&mut self, text: &str) -> bool {
+        self.skip_draw = false;
+        self.editor.set_typed_text(text.to_string())
+    }
+
     #[wasm_bindgen]
     pub fn commit_text_edit(&mut self, text: &str) {
         self.editor.commit_text_edit(text.to_string());
@@ -440,6 +457,16 @@ impl App {
         changed
     }
 
+    /// Show the lines of every label while `on` (Alt). Returns whether the scene must be redrawn.
+    #[wasm_bindgen]
+    pub fn set_show_label_lines(&mut self, on: bool) -> bool {
+        let changed = self.editor.set_show_label_lines(on);
+        if changed {
+            self.skip_draw = false;
+        }
+        changed
+    }
+
     #[wasm_bindgen]
     pub fn set_snap_enable(&mut self, on: bool) {
         self.editor.set_snap_enable(on);
@@ -513,18 +540,6 @@ impl App {
         let mut fields = self.editor.selection_props_form();
         patch_font_face_choices(&mut fields);
         to_json(&fields, "[]")
-    }
-
-    /// `{name, wx, wy}` to edit the name of the selected component or pad, or `null`.
-    #[wasm_bindgen]
-    pub fn name_edit_json(&self) -> String {
-        to_json(&self.editor.name_edit_session(), "null")
-    }
-
-    /// `[{name, hovered, wx, wy}]`: every name on the sheet of `pane`, with the object centres.
-    #[wasm_bindgen]
-    pub fn name_labels_json_on(&self, pane: usize) -> String {
-        to_json(&self.editor.pane_name_labels(pane), "[]")
     }
 
     #[wasm_bindgen]

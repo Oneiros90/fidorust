@@ -84,6 +84,7 @@ fn snapshot_draft_and_text() {
         font: DEFAULT_FONT.into(),
         text: "Vcc".into(),
         simple: false,
+        label_id: None,
     }));
     let scene = tessellate_view(&ed, None);
     common::assert_snapshot("text_vcc.txt", &scene_digest(&scene));

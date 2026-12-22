@@ -3,13 +3,7 @@
 	import { getAppSession } from '../app/appContext';
 	import type { Engine } from '../app/engine.svelte';
 	import { canvasLocal, dpr, paneFromClient } from '../lib/canvasCoords';
-	import {
-		dblClickOpensProperties,
-		parseEdit,
-		textOverlayLayout,
-		type TextEdit
-	} from '../lib/textEdit';
-	import NameTooltip from './NameTooltip.svelte';
+	import { dblClickOpensProperties, parseEdit, textOverlayLayout } from '../lib/textEdit';
 	import TextEditor from './TextEditor.svelte';
 	import {
 		abortRightMarquee,
@@ -32,11 +26,8 @@
 	let wrap: HTMLDivElement | undefined;
 	let space = $state(false);
 	let panning = $state(false);
-	let textEdit = $state.raw<TextEdit | null>(null);
-	/** Mouse position over this canvas, in CSS pixels. */
-	let cursor = $state.raw<{ x: number; y: number } | null>(null);
-	let wrapWidth = $state(0);
-	let wrapHeight = $state(0);
+	/** Text being edited on this canvas. */
+	const textEdit = $derived(app.ui.textEdit?.pane === pane ? app.ui.textEdit : null);
 
 	let rightGesture: RightGesture | null = null;
 	let skipNextContextMenu = false;
@@ -81,38 +72,6 @@
 						: 'crosshair'
 	);
 
-	const tooltipsAllowed = $derived(!textEdit && !app.ui.nameEdit && !app.ctxMenu);
-	const tooltipName = $derived(
-		isActive && !panning && tooltipsAllowed && !app.ui.showNames
-			? app.status.hover_instance_name
-			: null
-	);
-	const nameEdit = $derived(app.ui.nameEdit?.pane === pane ? app.ui.nameEdit : null);
-
-	/** CSS pixels in this canvas; follows zoom and pan. */
-	function worldToCss(wx: number, wy: number) {
-		const { pane_zoom: zoom, pane_pan_x: panX, pane_pan_y: panY } = app.status;
-		return {
-			x: (wx * zoom[pane] + panX[pane]) / dpr(),
-			y: (wy * zoom[pane] + panY[pane]) / dpr()
-		};
-	}
-
-	/** Every name on the sheet, hanging from the centre of its object. */
-	const allNames = $derived.by(() => {
-		// A new status comes with every change to the drawing or the view.
-		if (!engine || !app.status || !app.ui.showNames || !tooltipsAllowed) return [];
-		const labels = JSON.parse(engine.query((wasm) => wasm.name_labels_json_on(pane))) as {
-			name: string;
-			hovered: boolean;
-			wx: number;
-			wy: number;
-		}[];
-		return labels
-			.map(({ name, hovered, wx, wy }) => ({ name, front: hovered, ...worldToCss(wx, wy) }))
-			.filter(({ x, y }) => x >= 0 && y >= 0 && x <= wrapWidth && y <= wrapHeight);
-	});
-
 	const tryStamp = makeStamp();
 	const readWheel = makeWheelReader();
 
@@ -156,7 +115,7 @@
 				zoom: number;
 			};
 			if (current.screenX === p.x && current.screenY === p.y && current.zoom === p.zoom) return;
-			textEdit = { ...current, screenX: p.x, screenY: p.y, zoom: p.zoom };
+			app.ui.textEdit = { ...current, screenX: p.x, screenY: p.y, zoom: p.zoom };
 		} catch {
 			/* keep last layout */
 		}
@@ -165,7 +124,17 @@
 	function openEdit(raw: string) {
 		const next = parseEdit(raw);
 		if (!next) return;
-		textEdit = next;
+		app.ui.textEdit = { ...next, pane };
+	}
+
+	/** Draw on the canvas the text typed so far. False when the module cannot. */
+	function drawTyped(value: string): boolean {
+		if (!engine) return false;
+		return engine.query((wasm) => {
+			const drawn = wasm.set_typed_text(value);
+			wasm.render();
+			return drawn;
+		});
 	}
 
 	function commitEdit(value: string) {
@@ -173,7 +142,7 @@
 		engine.query((wasm) => {
 			wasm.commit_text_edit(value);
 		});
-		textEdit = null;
+		app.ui.textEdit = null;
 		engine.mutate(() => {});
 	}
 
@@ -182,7 +151,7 @@
 		engine.query((wasm) => {
 			wasm.cancel_text_edit();
 		});
-		textEdit = null;
+		app.ui.textEdit = null;
 		engine.mutate(() => {});
 	}
 
@@ -213,15 +182,16 @@
 		});
 	}
 
-	/** Confirm the name being edited before the selection it applies to changes. */
-	function settleNameEdit() {
-		if (app.ui.nameEdit && document.activeElement instanceof HTMLElement) {
-			document.activeElement.blur();
-		}
+	/** Text is being edited on the other canvas: using this one would make its sheet the active one. */
+	const editingElsewhere = $derived(!!app.ui.textEdit && !textEdit);
+
+	/** Leaving the field confirms the text. */
+	function settleTextEdit() {
+		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 	}
 
 	function down(e: PointerEvent) {
-		settleNameEdit();
+		if (editingElsewhere) settleTextEdit();
 		if (e.button === 2) {
 			e.preventDefault();
 			if (padLinkActive()) return;
@@ -269,10 +239,7 @@
 	}
 
 	function move(e: PointerEvent) {
-		cursor = { x: e.offsetX, y: e.offsetY };
-		// Moving over the other pane would activate it and swap the selection being renamed.
-		if (app.ui.nameEdit && !nameEdit) return;
-		if (!engine || textEdit) return;
+		if (!engine || app.ui.textEdit) return;
 		if (e.button === 1 && (e.buttons & 4) !== 0) {
 			e.preventDefault();
 			if ((app.status.active_pane ?? 0) === pane) tryStamp(engine, textEdit);
@@ -308,8 +275,7 @@
 	}
 
 	function leave(e: PointerEvent) {
-		cursor = null;
-		if (!engine || textEdit || panning || e.buttons !== 0) return;
+		if (!engine || app.ui.textEdit || panning || e.buttons !== 0) return;
 		if (app.ctxMenu || app.status.duplicate_drag) return;
 		if (padLinkActive()) {
 			engine.mutate(
@@ -383,8 +349,7 @@
 
 	function changeView(change: (wasm: Engine['app']) => void) {
 		if (!engine) return;
-		// Zooming the other pane activates it.
-		if (!nameEdit) settleNameEdit();
+		if (editingElsewhere) settleTextEdit();
 		engine.query((wasm) => {
 			change(wasm);
 			wasm.render();
@@ -481,12 +446,12 @@
 	onmousedowncapture={onMiddleDown}
 />
 
-<div class="wrap" bind:clientWidth={wrapWidth} bind:clientHeight={wrapHeight} {@attach attachWrap}>
+<div class="wrap" {@attach attachWrap}>
 	<canvas
 		data-pane={pane}
 		{@attach attachCanvas}
 		onpointerenter={() => {
-			if (!textEdit && !app.ui.nameEdit) app.hoverPane(pane);
+			if (!app.ui.textEdit) app.hoverPane(pane);
 		}}
 		onpointerdown={down}
 		onpointermove={move}
@@ -506,39 +471,16 @@
 		oncontextmenu={onCtx}
 		style:cursor={canvasCursor}
 	></canvas>
-	{#if tooltipName && cursor}
-		<NameTooltip
-			name={tooltipName}
-			x={cursor.x}
-			y={cursor.y}
-			boundsWidth={wrapWidth}
-			boundsHeight={wrapHeight}
-		/>
-	{/if}
-	{#each allNames as label, i (i)}
-		<NameTooltip {...label} gapX={5} gapY={5} boundsWidth={wrapWidth} boundsHeight={wrapHeight} />
-	{/each}
-	{#if nameEdit}
-		<NameTooltip
-			name={nameEdit.name}
-			{...worldToCss(nameEdit.wx, nameEdit.wy)}
-			boundsWidth={wrapWidth}
-			boundsHeight={wrapHeight}
-			label={app.t.propInstanceName}
-			onCommit={app.commitRename}
-			onCancel={app.cancelRename}
-		/>
-	{/if}
 	{#if overlay}
 		<TextEditor
 			text={overlay.text}
 			x={overlay.x}
 			y={overlay.y}
-			fontSize={overlay.fontSize}
-			charWidth={overlay.charWidth}
+			cellHeight={overlay.cellHeight}
+			cellWidth={overlay.cellWidth}
 			angle={overlay.angle}
-			italic={overlay.italic}
 			mirrored={overlay.mirrored}
+			onType={drawTyped}
 			onCommit={commitEdit}
 			onCancel={cancelEdit}
 		/>

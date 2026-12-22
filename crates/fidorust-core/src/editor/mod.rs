@@ -2,9 +2,9 @@
 
 mod components;
 mod history;
+mod label_edit;
 mod layers;
 mod pointer;
-mod rename;
 mod selection;
 mod sheets;
 mod text_edit;
@@ -12,7 +12,7 @@ mod tools;
 mod view;
 mod view_overlay;
 
-pub use rename::{NameEditSession, NameLabel};
+pub use label_edit::LabelLine;
 pub use selection::SameTarget;
 pub use tools::{DblClickAction, EditorError, TextEditSession, Tool};
 pub use view_overlay::{
@@ -23,12 +23,13 @@ use crate::consts::{FIT_MARGIN, GRID_MAX, GRID_MIN, SNAP_MAX, SNAP_MIN};
 use crate::document::{Document, PrimitiveDefaults, ProjectSettings};
 use crate::geom::Point;
 use crate::layers::LayerId;
-use crate::library::{expand_with_names, LibrarySet};
+use crate::library::LibrarySet;
 use crate::primitive::Primitive;
 use crate::properties::{apply_selection_props, selection_props_form, PropPatch};
 
 use components::ComponentEditSession;
 use history::HistoryOp;
+use label_edit::NewLabel;
 use tools::{Draft, Drag};
 
 #[derive(Clone, Debug)]
@@ -89,8 +90,14 @@ pub struct Editor {
     /// Ghost-at-cursor and RMB rotate only while a library drag is in progress.
     pending_follow: bool,
     pending_text: String,
-    /// Primitive index whose glyphs are hidden while the UI overlay edits them.
+    /// Text being edited in place.
     editing_text: Option<usize>,
+    /// What `editing_text` says so far, drawn instead of its text until the edit ends.
+    typed_text: Option<String>,
+    /// Set while `editing_text` is a label that did not exist before.
+    new_label: Option<NewLabel>,
+    /// Lines from every label to its object (Alt held). Never serialized.
+    show_label_lines: bool,
     undo: Vec<HistoryOp>,
     redo: Vec<HistoryOp>,
     /// Pre-move / pre-handle snapshot of one sheet and the pad-link list.
@@ -138,6 +145,9 @@ impl Editor {
             pending_follow: false,
             pending_text: "TEXT".into(),
             editing_text: None,
+            typed_text: None,
+            new_label: None,
+            show_label_lines: false,
             undo: Vec::new(),
             redo: Vec::new(),
             drag_checkpoint: None,
@@ -300,21 +310,6 @@ impl Editor {
         self.doc.primitives.get(i).map(Primitive::hover_label)
     }
 
-    /// Name of the component, pad or pin under the cursor. Inside a component, the name of the part
-    /// under the cursor comes before the one of the instance. `None` when there is no name, and
-    /// while dragging: the hovered index is not refreshed then.
-    pub fn hover_instance_name(&self) -> Option<&str> {
-        if self.drag.is_some() {
-            return None;
-        }
-        let p = self.doc.primitives.get(self.hover_index?)?;
-        let (parts, names) = expand_with_names(p, &self.libs);
-        match self.hovered_name(&parts, &names) {
-            Some(i) => Some(names[i].name),
-            None => p.instance_name(),
-        }
-    }
-
     pub fn set_hover(&mut self, hover: Option<Point>) {
         self.hover = hover;
         if hover.is_none() {
@@ -410,10 +405,6 @@ impl Editor {
 
     pub fn editing_text(&self) -> Option<usize> {
         self.editing_text
-    }
-
-    pub fn set_editing_text(&mut self, index: Option<usize>) {
-        self.editing_text = index;
     }
 
     pub fn set_pcb_mode(&mut self, on: bool) {
@@ -515,7 +506,9 @@ impl Editor {
             .iter()
             .filter_map(|&i| self.doc.primitives.get(i))
             .collect();
-        selection_props_form(&refs)
+        let mut form = selection_props_form(&refs);
+        form.splice(0..0, self.name_field());
+        form
     }
 
     pub fn apply_selection_props_patch(&mut self, patch: &PropPatch) -> Result<bool, EditorError> {
@@ -568,6 +561,8 @@ impl Editor {
         self.panes = [PaneState::new(), PaneState::new()];
         self.clear_history();
         self.selected.clear();
+        self.editing_text = None;
+        self.new_label = None;
         self.drag = None;
         self.draft = None;
         self.ruler_segments.clear();

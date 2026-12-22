@@ -108,6 +108,9 @@ pub struct Text {
     pub text: String,
     /// True if this came from a `TE` command (round-trip as TE if desired).
     pub simple: bool,
+    /// Ties this text to the object it names (see [`crate::labels`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_id: Option<u32>,
 }
 
 impl Geometry for Text {

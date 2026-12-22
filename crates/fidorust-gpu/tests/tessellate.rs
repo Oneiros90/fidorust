@@ -40,7 +40,7 @@ fn tessellate_rounded_pcb_pad_uses_fills() {
             style: fidorust_core::primitive::PadStyle::RoundedRect,
             layer: fidorust_core::LayerId(0),
             access: PadAccess::Both,
-            instance_name: String::new(),
+            label_id: None,
         }));
     let mut ed = Editor::new(builtin_libraries());
     ed.set_doc(doc);
@@ -62,7 +62,7 @@ fn tessellate_oval_pcb_pad_has_circular_hole() {
             style: fidorust_core::primitive::PadStyle::Oval,
             layer: fidorust_core::LayerId(0),
             access: PadAccess::Both,
-            instance_name: String::new(),
+            label_id: None,
         }));
     let mut ed = Editor::new(builtin_libraries());
     ed.set_doc(doc);
@@ -95,7 +95,7 @@ fn dense_oval_pad_thumb_stays_compact() {
                 style: fidorust_core::primitive::PadStyle::Oval,
                 layer: fidorust_core::LayerId(0),
                 access: PadAccess::Both,
-                instance_name: String::new(),
+                label_id: None,
             }));
     }
     let mut ed = Editor::new(builtin_libraries());
@@ -255,7 +255,7 @@ fn export_svg_includes_ellipses_and_smart_holes() {
             style: fidorust_core::primitive::PadStyle::Oval,
             layer: fidorust_core::LayerId(0),
             access: PadAccess::Both,
-            instance_name: String::new(),
+            label_id: None,
         }));
     doc.primitives
         .push(fidorust_core::Primitive::PcbTrack(PcbTrack {
@@ -322,6 +322,7 @@ fn export_svg_keeps_beziers_and_text_native() {
         font: DEFAULT_FONT.into(),
         text: "Vcc".into(),
         simple: false,
+        label_id: None,
     }));
     doc.primitives
         .push(fidorust_core::Primitive::PcbPad(PcbPad {
@@ -332,7 +333,7 @@ fn export_svg_keeps_beziers_and_text_native() {
             style: fidorust_core::primitive::PadStyle::RoundedRect,
             layer: fidorust_core::LayerId(0),
             access: PadAccess::Both,
-            instance_name: String::new(),
+            label_id: None,
         }));
     let mut ed = Editor::new(builtin_libraries());
     ed.set_doc(doc);
@@ -405,6 +406,7 @@ fn tessellate_text_uses_filled_glyphs() {
         font: DEFAULT_FONT.into(),
         text: "Vcc".into(),
         simple: false,
+        label_id: None,
     }));
     let mut ed = Editor::new(builtin_libraries());
     ed.set_doc(doc);
@@ -430,6 +432,7 @@ fn tessellate_unknown_font_falls_back_to_courier_prime() {
         font: String::new(),
         text: "Vcc".into(),
         simple: false,
+        label_id: None,
     }));
     let mut ed = Editor::new(builtin_libraries());
     ed.set_doc(doc);
@@ -442,25 +445,39 @@ fn tessellate_unknown_font_falls_back_to_courier_prime() {
 }
 
 #[test]
-fn editing_text_hides_glyphs() {
-    let mut doc = parse_document("[FIDOCAD]\n").unwrap();
-    doc.primitives.push(fidorust_core::Primitive::Text(Text {
-        pos: Point::new(0, 0),
-        sy: 10,
-        sx: 6,
-        angle: 0,
-        style: 0,
-        layer: fidorust_core::LayerId(0),
-        font: DEFAULT_FONT.into(),
-        text: "Vcc".into(),
-        simple: false,
-    }));
+fn text_in_edit_is_drawn_exactly_as_once_confirmed() {
     let mut ed = Editor::new(builtin_libraries());
-    ed.set_doc(doc);
-    let before = tessellate_editor(&ed).fills.len();
-    assert!(before > 0);
-    ed.set_editing_text(Some(0));
-    assert!(tessellate_editor(&ed).fills.is_empty());
+    ed.load_text("[FIDOCAD]\nTY 10 20 9 5 30 6 1 * Vcc\nTY 80 80 4 3 0 0 0 * other\n")
+        .unwrap();
+    let vertices = |ed: &Editor| -> Vec<_> {
+        let scene = tessellate_editor(ed);
+        let fills = scene.fills.iter();
+        fills
+            .map(|v| (v.x, v.y, v.r, v.g, v.b, v.a, v.selected))
+            .collect()
+    };
+    let before = vertices(&ed);
+    ed.set_selected(vec![0]);
+    assert_ne!(vertices(&ed), before, "selected");
+    ed.begin_text_edit_selected().unwrap();
+    assert_eq!(vertices(&ed), before, "nothing typed yet");
+    assert!(tessellate_editor(&ed).handles.is_empty());
+
+    assert!(ed.set_typed_text("Out 2".into()));
+    let typed = vertices(&ed);
+    assert_ne!(typed, before);
+    ed.commit_text_edit("Out 2".into());
+    ed.set_selected(Vec::new());
+    assert_eq!(vertices(&ed), typed);
+
+    // Cancelling forgets what was typed, and so does the next edit.
+    ed.set_selected(vec![0]);
+    ed.begin_text_edit_selected().unwrap();
+    ed.set_typed_text("x".into());
+    ed.cancel_text_edit();
+    assert!(!ed.set_typed_text("x".into()));
+    ed.begin_text_edit_selected().unwrap();
+    assert_eq!(vertices(&ed), typed);
 }
 
 #[test]
@@ -580,6 +597,7 @@ fn sample_o(layer: LayerId) -> Primitive {
         font: DEFAULT_FONT.into(),
         text: "O".into(),
         simple: false,
+        label_id: None,
     })
 }
 
@@ -655,6 +673,7 @@ fn label(text: &str, angle: i32, style: u32) -> Text {
         font: DEFAULT_FONT.into(),
         text: text.into(),
         simple: false,
+        label_id: None,
     }
 }
 
@@ -1013,4 +1032,32 @@ fn a_pin_is_a_dot_half_as_big_as_a_junction() {
     let scene = tessellate_editor(&ed);
     let radii: Vec<_> = scene.circles.iter().map(|c| (c.rx, c.ry)).collect();
     assert_eq!(radii, [(1.0, 1.0), (0.5, 0.5)]);
+}
+
+#[test]
+fn label_lines_are_red_dashes_on_top_and_only_on_screen() {
+    let text = "[FIDOCAD]\nPN 0 0\nLB 1\nTY 100 -2 4 3 0 0 0 * TP1\nLB 1\n";
+    let mut ed = Editor::new(builtin_libraries());
+    ed.load_text(text).unwrap();
+    ed.set_view(2.0, (0.0, 0.0));
+    let red = |scene: &Scene| -> Vec<(f32, f32)> {
+        let lines = scene.lines.iter().filter(|l| l.r > 0.8 && l.g < 0.2);
+        lines.map(|l| (l.ax, l.bx)).collect()
+    };
+    assert!(red(&tessellate_editor(&ed)).is_empty());
+
+    ed.set_selected(vec![1]);
+    let scene = tessellate_editor(&ed);
+    let dashes = red(&scene);
+    assert_eq!(dashes[0], (0.0, 4.0));
+    assert_eq!(dashes[1], (7.0, 11.0));
+    let end = dashes.last().unwrap().1;
+    assert!(end > 93.0 && end <= 101.0, "{end}");
+    let layers = scene.layer_line_end.len();
+    assert_eq!(scene.layer_line_end[layers - 2], 0, "above every layer");
+
+    // 10 LU wide window, plus the culling margin.
+    let some = red(&common::tessellate_view(&ed, Some((20.0, 20.0))));
+    assert!(some.len() < dashes.len() && !some.is_empty());
+    assert_eq!(some, dashes[..some.len()]);
 }

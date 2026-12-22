@@ -11,12 +11,13 @@ use fidorust_core::primitive::{
     Bezier, ComponentRef, Connection, Ellipse, Line, PcbBoard, PcbPad, PcbTrack, Pin, Poly,
     Primitive, Rect, Text, BEZIER_SEGMENTS_DRAW, ITALIC_SHEAR, STYLE_ITALIC, STYLE_MIRRORED,
 };
-use fidorust_core::{CanvasTheme, Tool};
+use fidorust_core::{CanvasTheme, LabelLine, Tool};
 use lyon::math::point;
 use lyon::path::Path;
 use lyon::tessellation::FillRule;
 
 use crate::draft::add_draft;
+use crate::label_lines::add_label_lines;
 use crate::shapes::{path_ellipse, path_rect, path_rounded_rect, rect_corners};
 use crate::theme::Rgb;
 use fidorust_core::ViewOverlay;
@@ -386,7 +387,8 @@ pub struct TessellateInput<'a> {
     pub libs: &'a LibrarySet,
     pub selected: &'a [usize],
     pub hover: Option<usize>,
-    pub editing_text: Option<usize>,
+    /// Text being edited, drawn as typed so far and as if it was not selected.
+    pub text_in_edit: Option<(usize, Text)>,
     pub hide_component_origin: bool,
     pub defaults: &'a PrimitiveDefaults,
     pub stroke_w: f32,
@@ -400,6 +402,7 @@ pub struct TessellateInput<'a> {
     pub tool: Tool,
     pub ruler_segments: &'a [(Point, Point)],
     pub view: Option<&'a ViewOverlay>,
+    pub label_lines: Vec<LabelLine>,
 }
 
 /// Flattened document geometry for file export: no draft, selection, handles, or pending components.
@@ -444,15 +447,27 @@ fn tessellate_impl(input: TessellateInput<'_>, draft: &DraftParams<'_>) -> Scene
     let foreground: HashSet<usize> = overlay
         .map(|v| v.foreground_ids.iter().copied().collect())
         .unwrap_or_default();
+    let editing = input.text_in_edit.as_ref().map(|(i, _)| *i);
+    let typed = input.text_in_edit.clone().map(|(_, t)| Primitive::Text(t));
+    let shown = |i: usize, p: &Primitive| -> Vec<Primitive> {
+        match &typed {
+            Some(t) if editing == Some(i) => vec![t.clone()],
+            _ => fidorust_core::library::expand_primitive(p, input.libs),
+        }
+    };
+    let highlight = |i: usize| {
+        let sel = input.selected.contains(&i) && editing != Some(i);
+        let hov = !sel && input.hover == Some(i) && editing != Some(i);
+        (sel, hov)
+    };
     let expanded: Vec<(Option<usize>, bool, bool, Primitive)> = input
         .primitives
         .iter()
         .enumerate()
-        .filter(|(i, _)| input.editing_text != Some(*i) && !foreground.contains(i))
+        .filter(|(i, _)| !foreground.contains(i))
         .flat_map(|(i, p)| {
-            let sel = input.selected.contains(&i);
-            let hov = !sel && input.hover == Some(i);
-            fidorust_core::library::expand_primitive(p, input.libs)
+            let (sel, hov) = highlight(i);
+            shown(i, p)
                 .into_iter()
                 .filter(|q| in_view(q))
                 .map(move |q| (Some(i), sel, hov, q))
@@ -502,12 +517,8 @@ fn tessellate_impl(input: TessellateInput<'_>, draft: &DraftParams<'_>) -> Scene
             let Some(p) = input.primitives.get(i) else {
                 continue;
             };
-            if input.editing_text == Some(i) {
-                continue;
-            }
-            let sel = input.selected.contains(&i);
-            let hov = !sel && input.hover == Some(i);
-            for q in fidorust_core::library::expand_primitive(p, input.libs) {
+            let (sel, hov) = highlight(i);
+            for q in shown(i, p) {
                 if !in_view(&q) {
                     continue;
                 }
@@ -561,8 +572,12 @@ fn tessellate_impl(input: TessellateInput<'_>, draft: &DraftParams<'_>) -> Scene
             scene.mark_layer_end();
         }
     }
+    if !input.label_lines.is_empty() {
+        add_label_lines(&mut scene, &input.label_lines, input.zoom, view.as_ref());
+        scene.mark_layer_end();
+    }
     for (i, p) in input.primitives.iter().enumerate() {
-        if !input.selected.contains(&i) {
+        if !input.selected.contains(&i) || editing == Some(i) {
             continue;
         }
         if input.hide_component_origin && p.is_component() {

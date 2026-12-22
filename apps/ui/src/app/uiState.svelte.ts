@@ -1,3 +1,4 @@
+import type { TextEdit } from './engineTypes';
 import { RIGHT_PANEL_COLLAPSE_QUERY } from '../lib/constants';
 
 export class UiState {
@@ -11,10 +12,8 @@ export class UiState {
 		| { kind: 'tool'; x: number; y: number; toolId: string }
 		| null
 	>(null);
-	/** Name being edited in the tooltip. `wx`/`wy` is the world point the tooltip hangs from. */
-	nameEdit = $state.raw<{ pane: number; name: string; wx: number; wy: number } | null>(null);
-	/** Alt is held: every name on the sheets is shown. */
-	showNames = $state(false);
+	/** Text being edited in place, and the canvas it is on. */
+	textEdit = $state.raw<(TextEdit & { pane: number }) | null>(null);
 	rightTab = $state<'layers' | 'library'>('layers');
 	rightCollapsed = $state(
 		typeof matchMedia === 'function' && matchMedia(RIGHT_PANEL_COLLAPSE_QUERY).matches

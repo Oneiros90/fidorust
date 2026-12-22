@@ -31,7 +31,7 @@ pub(super) struct ProjectSnap {
 }
 
 impl Editor {
-    fn capture_sheet(&self) -> HistoryOp {
+    pub(super) fn capture_sheet(&self) -> HistoryOp {
         let index = self.doc.view_index();
         HistoryOp::Sheet {
             index,
@@ -59,7 +59,7 @@ impl Editor {
         })
     }
 
-    fn apply_op(&mut self, op: HistoryOp) {
+    pub(super) fn apply_op(&mut self, op: HistoryOp) {
         match op {
             HistoryOp::Sheet {
                 index,
@@ -115,7 +115,7 @@ impl Editor {
         self.push_undo_op(self.capture_project());
     }
 
-    fn push_undo_op(&mut self, op: HistoryOp) {
+    pub(super) fn push_undo_op(&mut self, op: HistoryOp) {
         self.undo.push(op);
         if self.undo.len() > UNDO_CAP {
             self.undo.remove(0);
@@ -157,6 +157,7 @@ impl Editor {
     }
 
     pub fn undo(&mut self) {
+        self.cancel_text_edit();
         self.commit_drag_checkpoint();
         self.layer_color_edit = None;
         self.drag = None;
@@ -180,6 +181,7 @@ impl Editor {
     }
 
     pub fn redo(&mut self) {
+        self.cancel_text_edit();
         self.commit_drag_checkpoint();
         self.layer_color_edit = None;
         self.drag = None;

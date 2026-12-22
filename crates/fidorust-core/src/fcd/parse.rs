@@ -8,13 +8,14 @@ use crate::document::{
     DEFAULT_SHEET_NAME,
 };
 use crate::geom::Point;
+use crate::labels::compact_label_ids;
 use crate::layers::{standard_layer_name, LayerId, LayerInfo, LayerSet};
 use crate::library::{
     max_used_layer_index, ComponentDef, Library, LibraryKind, LibrarySet, PROJECT_STEM,
 };
 use crate::primitive::{
-    clean_instance_name, Bezier, ComponentRef, Connection, Ellipse, Line, PadAccess, PadStyle,
-    PcbBoard, PcbPad, PcbTrack, Poly, Primitive, Rect, Text, DEFAULT_FONT, MAX_POLY_VERTICES,
+    Bezier, ComponentRef, Connection, Ellipse, Line, PadAccess, PadStyle, PcbBoard, PcbPad,
+    PcbTrack, Poly, Primitive, Rect, Text, DEFAULT_FONT, MAX_POLY_VERTICES,
 };
 use encoding_rs::WINDOWS_1252;
 use thiserror::Error;
@@ -292,24 +293,20 @@ pub fn parse_lk_line(line: &str) -> Option<PadLink> {
     })
 }
 
-/// `NM <name>` — names the component instance, pad or pin on the line just above.
-///
-/// On its own line, so `MC` and `PA` stay as classic FidoCAD wrote them.
-pub fn parse_nm_line(line: &str) -> Option<String> {
-    let line = line.trim();
-    let op = line.get(..2)?;
-    let rest = &line[2..];
-    if !op.eq_ignore_ascii_case("NM") || !rest.starts_with(|c: char| c.is_ascii_whitespace()) {
+/// `LB <id>` — ties the object and the label that carry the same number. The line follows each of
+/// the two, so `MC`, `PA` and `TY` stay as classic FidoCAD wrote them.
+pub fn parse_lb_line(line: &str) -> Option<u32> {
+    let mut words = line.split_ascii_whitespace();
+    if !words.next()?.eq_ignore_ascii_case("LB") {
         return None;
     }
-    let name = clean_instance_name(rest);
-    (!name.is_empty()).then_some(name)
+    words.next()?.parse().ok()
 }
 
-/// Apply an `NM` line to `target`, the object on the previous line.
-fn apply_nm_line(line: &str, target: Option<&mut Primitive>) -> bool {
-    match (parse_nm_line(line), target) {
-        (Some(name), Some(p)) => p.set_instance_name(&name),
+/// Apply an `LB` line to `target`, the primitive on the previous line.
+fn apply_lb_line(line: &str, target: Option<&mut Primitive>) -> bool {
+    match (parse_lb_line(line), target) {
+        (Some(id), Some(p)) => p.set_label_id(Some(id)),
         _ => false,
     }
 }
@@ -534,7 +531,7 @@ pub fn parse_primitive_line(line: &str) -> Option<Primitive> {
                 style: PadStyle::from_i32(t.i32(5)?),
                 layer: t.layer_or_default(6),
                 access: t.i32(7).map(PadAccess::from_i32).unwrap_or(PadAccess::Both),
-                instance_name: String::new(),
+                label_id: None,
             }))
         }
         "MC" => {
@@ -562,7 +559,7 @@ pub fn parse_primitive_line(line: &str) -> Option<Primitive> {
                 standard,
                 layer,
                 use_component_layers,
-                instance_name: String::new(),
+                label_id: None,
             }))
         }
         "TE" => {
@@ -579,6 +576,7 @@ pub fn parse_primitive_line(line: &str) -> Option<Primitive> {
                 font: DEFAULT_FONT.into(),
                 text: t.rest_string(2),
                 simple: true,
+                label_id: None,
             }))
         }
         "TX" => {
@@ -595,6 +593,7 @@ pub fn parse_primitive_line(line: &str) -> Option<Primitive> {
                 font: font_from_token(t.get(6)?),
                 text: t.rest_string(7),
                 simple: false,
+                label_id: None,
             }))
         }
         "TY" => {
@@ -611,6 +610,7 @@ pub fn parse_primitive_line(line: &str) -> Option<Primitive> {
                 font: font_from_token(t.get(7)?),
                 text: t.rest_string(8),
                 simple: false,
+                label_id: None,
             }))
         }
         _ => None,
@@ -737,7 +737,7 @@ fn parse_document_inner(text: &str) -> Result<(Document, Option<Library>), Parse
         if line.is_empty() {
             continue;
         }
-        let nameable = std::mem::take(&mut after_primitive);
+        let can_tie = std::mem::take(&mut after_primitive);
         if in_pcb_ext && !ends_pcb_ext(line) {
             if let Some(link) = parse_lk_line(line) {
                 doc.pad_links.push(link);
@@ -808,7 +808,7 @@ fn parse_document_inner(text: &str) -> Result<(Document, Option<Library>), Parse
             take_project_ps = false;
             continue;
         }
-        if nameable && apply_nm_line(line, doc.sheets[current].primitives.last_mut()) {
+        if can_tie && apply_lb_line(line, doc.sheets[current].primitives.last_mut()) {
             continue;
         }
         match parse_primitive_line(line) {
@@ -822,6 +822,9 @@ fn parse_document_inner(text: &str) -> Result<(Document, Option<Library>), Parse
                 }
             }
         }
+    }
+    for sheet in &mut doc.sheets {
+        compact_label_ids(&mut sheet.primitives);
     }
     doc.warnings = warnings;
     let project = trailing.and_then(|t| {
@@ -851,7 +854,8 @@ pub fn parse_library(text: &str) -> Result<Library, ParseError> {
     let mut after_primitive = false;
 
     let flush = |lib: &mut Library, current: &mut Option<ComponentDef>| {
-        if let Some(m) = current.take() {
+        if let Some(mut m) = current.take() {
+            compact_label_ids(&mut m.primitives);
             if !m.key.is_empty() {
                 lib.components.push(m);
             }
@@ -863,7 +867,7 @@ pub fn parse_library(text: &str) -> Result<Library, ParseError> {
         if line.is_empty() {
             continue;
         }
-        let nameable = std::mem::take(&mut after_primitive);
+        let can_tie = std::mem::take(&mut after_primitive);
         if is_section_header(line) {
             break;
         }
@@ -890,8 +894,8 @@ pub fn parse_library(text: &str) -> Result<Library, ParseError> {
         if line.len() >= 2 && line[..2].eq_ignore_ascii_case("DS") {
             continue;
         }
-        if let Some(m) = current.as_mut().filter(|_| nameable) {
-            if apply_nm_line(line, m.primitives.last_mut()) {
+        if let Some(m) = current.as_mut().filter(|_| can_tie) {
+            if apply_lb_line(line, m.primitives.last_mut()) {
                 continue;
             }
         }
