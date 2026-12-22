@@ -40,6 +40,7 @@ fn tessellate_rounded_pcb_pad_uses_fills() {
             style: fidorust_core::primitive::PadStyle::RoundedRect,
             layer: fidorust_core::LayerId(0),
             access: PadAccess::Both,
+            instance_name: String::new(),
         }));
     let mut ed = Editor::new(builtin_libraries());
     ed.set_doc(doc);
@@ -61,6 +62,7 @@ fn tessellate_oval_pcb_pad_has_circular_hole() {
             style: fidorust_core::primitive::PadStyle::Oval,
             layer: fidorust_core::LayerId(0),
             access: PadAccess::Both,
+            instance_name: String::new(),
         }));
     let mut ed = Editor::new(builtin_libraries());
     ed.set_doc(doc);
@@ -93,6 +95,7 @@ fn one_unit_pads_without_a_hole_are_solid() {
             style,
             layer: LayerId(0),
             access: PadAccess::Both,
+            instance_name: String::new(),
         }));
         let scene = tessellate_editor(&ed);
         assert!(!scene.circles.is_empty() || !scene.fills.is_empty());
@@ -125,6 +128,7 @@ fn dense_oval_pad_thumb_stays_compact() {
                 style: fidorust_core::primitive::PadStyle::Oval,
                 layer: fidorust_core::LayerId(0),
                 access: PadAccess::Both,
+                instance_name: String::new(),
             }));
     }
     let mut ed = Editor::new(builtin_libraries());
@@ -284,6 +288,7 @@ fn export_svg_includes_ellipses_and_smart_holes() {
             style: fidorust_core::primitive::PadStyle::Oval,
             layer: fidorust_core::LayerId(0),
             access: PadAccess::Both,
+            instance_name: String::new(),
         }));
     doc.primitives
         .push(fidorust_core::Primitive::PcbTrack(PcbTrack {
@@ -360,6 +365,7 @@ fn export_svg_keeps_beziers_and_text_native() {
             style: fidorust_core::primitive::PadStyle::RoundedRect,
             layer: fidorust_core::LayerId(0),
             access: PadAccess::Both,
+            instance_name: String::new(),
         }));
     let mut ed = Editor::new(builtin_libraries());
     ed.set_doc(doc);

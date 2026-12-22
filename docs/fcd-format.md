@@ -64,6 +64,7 @@ You do not need to memorise these. They are listed so that a pasted block looks 
 | `TY` | Normal text (size, angle, font, layer) |
 | `PL` | PCB track (with width) |
 | `PA` | PCB pad |
+| `NM` | Name of the component or pad on the line above |
 | `MC` | Library component (FidoCAD opcode; historically called a “macro”). Optional trailing layer: present → instance belongs to that layer; absent → use the definition’s layers. |
 
 A small complete example:
@@ -201,6 +202,32 @@ MC 80 40 0 0 project.Rif601
 ```
 
 A lone `CN 045` is the old form: every instance of that name is one node. Programs that do not know `CN` skip the unknown line and still load the geometry. Saving from those programs drops the list.
+
+---
+
+## Component and pad names (`NM`)
+
+You can give a name to a component instance or a PCB pad in its properties (`R1`, `Output stage`, `GND`). FidoRust shows it in a tooltip when the cursor is over the object. It is not part of the drawing, so it is never printed or exported.
+
+```text
+NM <name…>
+```
+
+- Written on the line right after the `MC` or `PA` it names. The name is the rest of the line (spaces allowed).
+- Written only when the object has a name, so unnamed objects are stored exactly as before.
+- An `NM` line that does not directly follow an `MC` or `PA` is skipped.
+- It works the same way in clipboard fragments and in library definitions.
+
+Example:
+
+```text
+MC 40 30 0 0 080
+NM R1
+PA 80 30 18 18 8 0 1
+NM Output +
+```
+
+The name has its own line so that `MC` and `PA` lines stay exactly as older programs expect them. Programs that do not know `NM` skip the unknown line and still load the object. Saving from those programs drops the name.
 
 ---
 

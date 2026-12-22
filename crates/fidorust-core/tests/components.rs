@@ -18,6 +18,7 @@ fn mc(name: &str) -> Primitive {
         standard: !name.contains('.'),
         layer: LayerId(0),
         use_component_layers: true,
+        instance_name: String::new(),
     })
 }
 
@@ -777,6 +778,7 @@ fn rectangular_pad_component() -> Editor {
         style: PadStyle::Oval,
         layer: LayerId(1),
         access: PadAccess::Both,
+        instance_name: String::new(),
     }));
     ed.set_selected(vec![0]);
     ed.create_component_from_selection(PROJECT_STEM, "Pad")
@@ -1013,6 +1015,7 @@ fn fold_rewrites_filename_alias_onto_project_library() {
         standard: false,
         layer: LayerId(0),
         use_component_layers: true,
+        instance_name: String::new(),
     }));
     assert!(ed.uses_user_library_components());
     ed.apply_save_library_policy(SaveLibraryPolicy::FoldIntoProject);
@@ -1146,6 +1149,7 @@ fn skipped_save_prompt_rewrites_user_names_onto_project() {
         standard: false,
         layer: LayerId(0),
         use_component_layers: true,
+        instance_name: String::new(),
     }));
     assert!(
         !ed.uses_user_library_components(),
@@ -1258,6 +1262,7 @@ fn place_user_component_copies_definition_and_nested_user_child() {
                 standard: false,
                 layer: LayerId(0),
                 use_component_layers: true,
+                instance_name: String::new(),
             }),
             Primitive::Component(ComponentRef {
                 pos: Point::new(120, 100),
@@ -1267,6 +1272,7 @@ fn place_user_component_copies_definition_and_nested_user_child() {
                 standard: true,
                 layer: LayerId(0),
                 use_component_layers: true,
+                instance_name: String::new(),
             }),
         ],
     });
@@ -1447,6 +1453,7 @@ fn fold_does_not_rewrite_user_catalog_nested_names() {
             standard: false,
             layer: LayerId(0),
             use_component_layers: true,
+            instance_name: String::new(),
         })],
     });
     ed.import_library(user);
@@ -1514,6 +1521,7 @@ fn select_same_picks_primitives_of_one_type() {
         style: PadStyle::Oval,
         layer: LayerId(1),
         access: PadAccess::Both,
+        instance_name: String::new(),
     }));
     ed.set_selected(vec![l2]);
     assert_eq!(

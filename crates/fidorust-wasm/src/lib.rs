@@ -515,6 +515,18 @@ impl App {
         to_json(&fields, "[]")
     }
 
+    /// `{name, wx, wy}` to edit the name of the selected component or pad, or `null`.
+    #[wasm_bindgen]
+    pub fn name_edit_json(&self) -> String {
+        to_json(&self.editor.name_edit_session(), "null")
+    }
+
+    /// `[{name, hovered, wx, wy}]`: every name on the sheet of `pane`, with the object centres.
+    #[wasm_bindgen]
+    pub fn name_labels_json_on(&self, pane: usize) -> String {
+        to_json(&self.editor.pane_name_labels(pane), "[]")
+    }
+
     #[wasm_bindgen]
     pub fn apply_selection_props(&mut self, patch_json: &str) -> Result<(), JsValue> {
         let patch: PropPatch = serde_json::from_str(patch_json)

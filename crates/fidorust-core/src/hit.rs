@@ -384,6 +384,7 @@ mod tests {
                 style: PadStyle::Oval,
                 layer: LayerId(1),
                 access: PadAccess::Both,
+                instance_name: String::new(),
             }),
         ];
         let through = pick(&prims, &[], Point::new(10, 10), 4.0);
@@ -405,6 +406,7 @@ mod tests {
                 style: PadStyle::Oval,
                 layer: LayerId(0),
                 access: PadAccess::Both,
+                instance_name: String::new(),
             }),
             Primitive::PcbTrack(PcbTrack {
                 a: Point::new(0, 10),
@@ -577,6 +579,7 @@ mod tests {
             standard: false,
             layer: LayerId(0),
             use_component_layers: true,
+            instance_name: String::new(),
         });
         (libs, inst)
     }

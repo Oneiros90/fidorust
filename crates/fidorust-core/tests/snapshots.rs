@@ -115,6 +115,7 @@ fn snapshot_selection_props_mixed() {
         style: fidorust_core::PadStyle::Oval,
         layer: LayerId(2),
         access: PadAccess::Both,
+        instance_name: String::new(),
     });
     let homogeneous = selection_props_form(&[&rect, &rect]);
     let mixed = selection_props_form(&[&line, &rect]);
@@ -191,6 +192,7 @@ fn snapshot_primitive_json_shapes() {
             style: fidorust_core::PadStyle::RoundedRect,
             layer: LayerId(1),
             access: PadAccess::Both,
+            instance_name: String::new(),
         }),
         Primitive::Component(ComponentRef {
             pos: Point::new(10, 20),
@@ -200,6 +202,7 @@ fn snapshot_primitive_json_shapes() {
             standard: true,
             layer: LayerId(0),
             use_component_layers: false,
+            instance_name: String::new(),
         }),
     ];
     common::assert_snapshot(

@@ -93,6 +93,17 @@ export const APP_SHORTCUTS: Shortcut[] = [
 	},
 	{
 		key: 'Enter',
+		shift: false,
+		when: (app) => app.status.can_rename && !app.menu && !app.ctxMenu,
+		run: (app, e) => {
+			// Enter on a focused button presses it.
+			if (e.target instanceof Element && e.target.closest('button, a, [role="button"]')) return;
+			e.preventDefault();
+			app.beginRename();
+		}
+	},
+	{
+		key: 'Enter',
 		alt: true,
 		when: (app) => app.status.selected > 0,
 		run: (app, e) => {

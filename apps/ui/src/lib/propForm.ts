@@ -3,6 +3,7 @@
 import type { Dict } from '../i18n';
 
 export type PropFieldId =
+	| 'instanceName'
 	| 'useComponentLayers'
 	| 'filled'
 	| 'layer'
@@ -48,6 +49,7 @@ export type PropFormField = {
 };
 
 export type PropPatch = Partial<{
+	instanceName: string;
 	useComponentLayers: boolean;
 	filled: boolean;
 	layer: number;
@@ -69,6 +71,7 @@ export type PropPatch = Partial<{
 }>;
 
 export const fieldLabels: Record<PropFieldId, keyof Dict> = {
+	instanceName: 'propInstanceName',
 	useComponentLayers: 'propUseComponentLayers',
 	filled: 'propFilled',
 	layer: 'layer',
@@ -106,7 +109,7 @@ const INT_IDS = [
 	'fontWidth',
 	'rotationAngle'
 ] as const;
-const STRING_IDS = ['text', 'fontFace'] as const;
+const STRING_IDS = ['instanceName', 'text', 'fontFace'] as const;
 
 function isBoolId(id: PropFieldId): id is (typeof BOOL_IDS)[number] {
 	return (BOOL_IDS as readonly string[]).includes(id);

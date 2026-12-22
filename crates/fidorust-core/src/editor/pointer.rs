@@ -166,6 +166,7 @@ impl Editor {
                     style: self.doc.defaults.pad.style,
                     layer: self.layer,
                     access: PadAccess::Both,
+                    instance_name: String::new(),
                 }));
             }
             Tool::Text => {

@@ -4,6 +4,7 @@ mod bezier;
 mod component;
 mod connection;
 mod ellipse;
+mod instance_name;
 mod line;
 mod pad;
 mod pcb_board;
@@ -18,6 +19,7 @@ pub use bezier::Bezier;
 pub use component::ComponentRef;
 pub use connection::Connection;
 pub use ellipse::Ellipse;
+pub use instance_name::clean_instance_name;
 pub use line::Line;
 pub use pad::{PadAccess, PadStyle};
 pub use pcb_board::PcbBoard;
@@ -294,6 +296,33 @@ impl Primitive {
             }
             Primitive::Component(_) => "MC",
         }
+    }
+
+    /// Component instances and pads can have a name.
+    pub fn is_nameable(&self) -> bool {
+        matches!(self, Primitive::Component(_) | Primitive::PcbPad(_))
+    }
+
+    /// Name the user gave this object: only component instances and pads have one.
+    pub fn instance_name(&self) -> Option<&str> {
+        match self {
+            Primitive::Component(c) => Some(&c.instance_name),
+            Primitive::PcbPad(p) => Some(&p.instance_name),
+            _ => None,
+        }
+        .map(String::as_str)
+        .filter(|s| !s.is_empty())
+    }
+
+    /// Returns `false` for objects that cannot be named.
+    pub fn set_instance_name(&mut self, name: &str) -> bool {
+        let slot = match self {
+            Primitive::Component(c) => &mut c.instance_name,
+            Primitive::PcbPad(p) => &mut p.instance_name,
+            _ => return false,
+        };
+        *slot = clean_instance_name(name);
+        true
     }
 
     /// Status-bar label: opcode, plus the MC id for components (`MC 050`).

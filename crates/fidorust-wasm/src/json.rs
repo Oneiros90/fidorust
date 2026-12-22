@@ -36,6 +36,10 @@ pub struct StatusDto {
     pub duplicate_drag: bool,
     pub hover_hit: bool,
     pub hover_op: Option<String>,
+    /// User-given name of the hovered component or pad, for the canvas tooltip.
+    pub hover_instance_name: Option<String>,
+    /// One component or pad is selected, so its name can be edited in place.
+    pub can_rename: bool,
     pub can_create_component: bool,
     pub can_split_component: bool,
     pub can_edit_component: bool,
@@ -103,6 +107,8 @@ impl StatusDto {
             duplicate_drag: ed.duplicate_drag(),
             hover_hit: ed.tool() == Tool::Select && ed.hover_hit(),
             hover_op: ed.hover_op(),
+            hover_instance_name: ed.hover_instance_name().map(str::to_string),
+            can_rename: ed.can_rename(),
             can_create_component: ed.can_create_component(),
             can_split_component: ed.can_split_component(),
             can_edit_component: ed.can_edit_component(),

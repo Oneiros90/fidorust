@@ -204,6 +204,8 @@ export const en = {
 	indeterminate: '(indeterminate)',
 	yes: 'Yes',
 	no: 'No',
+	rename: 'Rename',
+	propInstanceName: 'Name',
 	propFilled: 'Filled',
 	propUseComponentLayers: 'Use component layers',
 	propUseComponentLayersTooltip:

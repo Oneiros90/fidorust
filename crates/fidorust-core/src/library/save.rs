@@ -162,6 +162,7 @@ fn seed_component(name: &str) -> Primitive {
         standard: false,
         layer: LayerId(0),
         use_component_layers: true,
+        instance_name: String::new(),
     })
 }
 
@@ -396,6 +397,7 @@ fn component_refs_match(a: &ComponentRef, b: &ComponentRef) -> bool {
         && a.layer == b.layer
         && a.use_component_layers == b.use_component_layers
         && a.standard == b.standard
+        && a.instance_name == b.instance_name
         && macro_code(&a.name).eq_ignore_ascii_case(macro_code(&b.name))
 }
 

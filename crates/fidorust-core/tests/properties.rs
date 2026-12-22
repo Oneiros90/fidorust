@@ -51,6 +51,7 @@ fn pads_can_shrink_to_one_unit_and_have_no_hole() {
         style: PadStyle::Oval,
         layer: LayerId(1),
         access: PadAccess::Both,
+        instance_name: String::new(),
     });
     let mut apply = |size, hole| {
         let patch = PropPatch {

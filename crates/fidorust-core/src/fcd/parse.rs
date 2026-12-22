@@ -13,8 +13,8 @@ use crate::library::{
     max_used_layer_index, ComponentDef, Library, LibraryKind, LibrarySet, PROJECT_STEM,
 };
 use crate::primitive::{
-    Bezier, ComponentRef, Connection, Ellipse, Line, PadAccess, PadStyle, PcbBoard, PcbPad,
-    PcbTrack, Poly, Primitive, Rect, Text, DEFAULT_FONT, MAX_POLY_VERTICES,
+    clean_instance_name, Bezier, ComponentRef, Connection, Ellipse, Line, PadAccess, PadStyle,
+    PcbBoard, PcbPad, PcbTrack, Poly, Primitive, Rect, Text, DEFAULT_FONT, MAX_POLY_VERTICES,
 };
 use encoding_rs::WINDOWS_1252;
 use thiserror::Error;
@@ -292,6 +292,28 @@ pub fn parse_lk_line(line: &str) -> Option<PadLink> {
     })
 }
 
+/// `NM <name>` — names the component instance or pad on the line just above.
+///
+/// On its own line, so `MC` and `PA` stay as classic FidoCAD wrote them.
+pub fn parse_nm_line(line: &str) -> Option<String> {
+    let line = line.trim();
+    let op = line.get(..2)?;
+    let rest = &line[2..];
+    if !op.eq_ignore_ascii_case("NM") || !rest.starts_with(|c: char| c.is_ascii_whitespace()) {
+        return None;
+    }
+    let name = clean_instance_name(rest);
+    (!name.is_empty()).then_some(name)
+}
+
+/// Apply an `NM` line to `target`, the object on the previous line.
+fn apply_nm_line(line: &str, target: Option<&mut Primitive>) -> bool {
+    match (parse_nm_line(line), target) {
+        (Some(name), Some(p)) => p.set_instance_name(&name),
+        _ => false,
+    }
+}
+
 fn apply_layers(doc: &mut Document, mut defined: Vec<LayerInfo>, project: Option<&Library>) {
     if !defined.is_empty() {
         for (i, layer) in defined.iter_mut().enumerate() {
@@ -506,6 +528,7 @@ pub fn parse_primitive_line(line: &str) -> Option<Primitive> {
                 style: PadStyle::from_i32(t.i32(5)?),
                 layer: t.layer_or_default(6),
                 access: t.i32(7).map(PadAccess::from_i32).unwrap_or(PadAccess::Both),
+                instance_name: String::new(),
             }))
         }
         "MC" => {
@@ -533,6 +556,7 @@ pub fn parse_primitive_line(line: &str) -> Option<Primitive> {
                 standard,
                 layer,
                 use_component_layers,
+                instance_name: String::new(),
             }))
         }
         "TE" => {
@@ -701,11 +725,13 @@ fn parse_document_inner(text: &str) -> Result<(Document, Option<Library>), Parse
     let mut take_project_ps = true;
     let mut saw_pd = false;
     let mut in_pcb_ext = false;
+    let mut after_primitive = false;
     for raw in body.lines() {
         let line = raw.trim();
         if line.is_empty() {
             continue;
         }
+        let nameable = std::mem::take(&mut after_primitive);
         if in_pcb_ext && !ends_pcb_ext(line) {
             if let Some(link) = parse_lk_line(line) {
                 doc.pad_links.push(link);
@@ -776,8 +802,14 @@ fn parse_document_inner(text: &str) -> Result<(Document, Option<Library>), Parse
             take_project_ps = false;
             continue;
         }
+        if nameable && apply_nm_line(line, doc.sheets[current].primitives.last_mut()) {
+            continue;
+        }
         match parse_primitive_line(line) {
-            Some(p) => doc.sheets[current].primitives.push(p),
+            Some(p) => {
+                doc.sheets[current].primitives.push(p);
+                after_primitive = true;
+            }
             None => {
                 if !line.starts_with('[') && !line.starts_with('{') {
                     warnings += 1;
@@ -810,6 +842,7 @@ pub fn parse_library(text: &str) -> Result<Library, ParseError> {
     };
     let mut category = String::new();
     let mut current: Option<ComponentDef> = None;
+    let mut after_primitive = false;
 
     let flush = |lib: &mut Library, current: &mut Option<ComponentDef>| {
         if let Some(m) = current.take() {
@@ -824,6 +857,7 @@ pub fn parse_library(text: &str) -> Result<Library, ParseError> {
         if line.is_empty() {
             continue;
         }
+        let nameable = std::mem::take(&mut after_primitive);
         if is_section_header(line) {
             break;
         }
@@ -850,9 +884,15 @@ pub fn parse_library(text: &str) -> Result<Library, ParseError> {
         if line.len() >= 2 && line[..2].eq_ignore_ascii_case("DS") {
             continue;
         }
+        if let Some(m) = current.as_mut().filter(|_| nameable) {
+            if apply_nm_line(line, m.primitives.last_mut()) {
+                continue;
+            }
+        }
         if let Some(prim) = parse_primitive_line(line) {
             if let Some(m) = current.as_mut() {
                 m.primitives.push(prim);
+                after_primitive = true;
             }
         }
     }

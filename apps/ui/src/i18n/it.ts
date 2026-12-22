@@ -205,6 +205,8 @@ export const it: typeof en = {
 	indeterminate: '(indeterminato)',
 	yes: 'Sì',
 	no: 'No',
+	rename: 'Rinomina',
+	propInstanceName: 'Nome',
 	propFilled: 'Pieno',
 	propUseComponentLayers: 'Usa layer del componente',
 	propUseComponentLayersTooltip:

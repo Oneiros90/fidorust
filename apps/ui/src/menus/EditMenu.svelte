@@ -114,6 +114,12 @@
 <MenuItem label={app.t.invertSelection} onclick={app.doInvert} />
 <MenuSeparator />
 <MenuItem
+	label={app.t.rename}
+	shortcut="Enter"
+	disabled={!app.status.can_rename}
+	onclick={app.beginRename}
+/>
+<MenuItem
 	label={app.t.properties}
 	shortcut="Alt+Enter"
 	disabled={!hasSelection}

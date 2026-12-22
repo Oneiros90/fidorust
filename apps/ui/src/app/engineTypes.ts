@@ -59,6 +59,8 @@ export type Status = {
 	duplicate_drag: boolean;
 	hover_hit: boolean;
 	hover_op: string | null;
+	hover_instance_name: string | null;
+	can_rename: boolean;
 	can_create_component: boolean;
 	can_split_component: boolean;
 	can_edit_component: boolean;
@@ -172,6 +174,8 @@ export const defaultStatus = (): Status => ({
 	duplicate_drag: false,
 	hover_hit: false,
 	hover_op: null,
+	hover_instance_name: null,
+	can_rename: false,
 	can_create_component: false,
 	can_split_component: false,
 	can_edit_component: false,

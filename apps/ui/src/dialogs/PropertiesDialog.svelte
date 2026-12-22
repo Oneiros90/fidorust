@@ -29,6 +29,8 @@
 		onCancel: () => void;
 	} = $props();
 
+	const FULL_WIDTH: PropFieldId[] = ['instanceName', 'text', 'useComponentLayers', 'padReach'];
+
 	let edit = $state<Partial<Record<PropFieldId, PropFieldValue>>>(
 		untrack(() => Object.fromEntries(fields.map((f) => [f.id, f.value])))
 	);
@@ -61,7 +63,17 @@
 		return st.value;
 	}
 
+	function startsUnset(id: PropFieldId): boolean {
+		return fields.find((f) => f.id === id)?.value.state === 'unset';
+	}
+
 	function setValue(id: PropFieldId, kind: PropFieldKind['kind'], raw: string) {
+		// Emptying the name removes it. If the selection has different names, an empty box
+		// means "leave them alone", as when the dialog opened.
+		if (id === 'instanceName' && raw === '' && !startsUnset(id)) {
+			edit[id] = { state: 'string', value: '' };
+			return;
+		}
 		if (raw === '') {
 			edit[id] = { state: 'unset' };
 			return;
@@ -90,9 +102,7 @@
 		{#each fields as field (field.id)}
 			<label
 				class={[
-					field.id === 'text' || field.id === 'useComponentLayers' || field.id === 'padReach'
-						? 'full'
-						: '',
+					FULL_WIDTH.includes(field.id) && 'full',
 					field.id === 'useComponentLayers' && 'check',
 					field.kind.kind === 'layer' && useComponentLayersOn && 'off'
 				]}
@@ -136,6 +146,7 @@
 				{:else if field.kind.kind === 'string'}
 					<input
 						type="text"
+						placeholder={startsUnset(field.id) ? t.indeterminate : undefined}
 						disabled={field.readOnly}
 						value={getValue(field.id)}
 						oninput={(e) => setValue(field.id, 'string', e.currentTarget.value)}

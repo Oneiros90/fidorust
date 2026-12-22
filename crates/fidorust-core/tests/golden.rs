@@ -274,6 +274,7 @@ fn rotate_selected_swaps_pad_width_and_height() {
         style: PadStyle::Rectangular,
         layer: LayerId(1),
         access: PadAccess::Both,
+        instance_name: String::new(),
     }));
     ed.set_selected(vec![0]);
     ed.rotate_selected();
@@ -1129,6 +1130,7 @@ fn toggle_common_nodes_adds_and_removes_with_undo() {
         standard: true,
         layer: LayerId(0),
         use_component_layers: true,
+        instance_name: String::new(),
     }));
     *ed.selected_mut() = vec![0];
     assert!(ed.can_common_node());
@@ -1156,6 +1158,7 @@ fn insert_named_mc(ed: &mut Editor, name: &str, standard: bool) -> usize {
         standard,
         layer: LayerId(0),
         use_component_layers: true,
+        instance_name: String::new(),
     }))
 }
 

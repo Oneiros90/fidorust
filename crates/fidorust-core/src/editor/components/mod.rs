@@ -308,6 +308,7 @@ impl Editor {
             standard,
             layer: self.layer,
             use_component_layers: true,
+            instance_name: String::new(),
         })))
     }
 

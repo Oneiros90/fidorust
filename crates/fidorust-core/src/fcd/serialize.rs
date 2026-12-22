@@ -12,6 +12,7 @@ use crate::primitive::{
 
 use super::tokens::{font_token, plus_spaces, push_layer};
 
+/// The object's line, plus an `NM` line when the user named it.
 pub fn serialize_primitive(p: &Primitive) -> String {
     let mut s = String::new();
     match p {
@@ -103,6 +104,7 @@ pub fn serialize_primitive(p: &Primitive) -> String {
             style,
             layer,
             access,
+            ..
         }) => {
             s.push_str(&format!(
                 "PA {} {} {} {} {} {}",
@@ -172,6 +174,9 @@ pub fn serialize_primitive(p: &Primitive) -> String {
                 s.push_str("\r\n");
             }
         }
+    }
+    if let Some(name) = p.instance_name() {
+        s.push_str(&format!("NM {name}\r\n"));
     }
     s
 }

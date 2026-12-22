@@ -463,6 +463,26 @@ export class AppSession {
 		this.dialogs.open({ kind: 'properties', fields });
 	};
 
+	beginRename = () => {
+		if (!this.engine || this.ui.nameEdit) return;
+		const session = JSON.parse(this.engine.query((app) => app.name_edit_json())) as {
+			name: string;
+			wx: number;
+			wy: number;
+		} | null;
+		if (session) this.ui.nameEdit = { pane: this.status.active_pane ?? 0, ...session };
+	};
+
+	commitRename = (name: string) => {
+		if (!this.ui.nameEdit) return;
+		this.ui.nameEdit = null;
+		this.applyProperties({ instanceName: name });
+	};
+
+	cancelRename = () => {
+		this.ui.nameEdit = null;
+	};
+
 	openAutoroute = () => {
 		if (!this.engine || this.status.selected === 0) return;
 		this.dialogs.open({ kind: 'autoroute' });

@@ -100,6 +100,7 @@ impl Editor {
             standard: false,
             layer: self.layer,
             use_component_layers: false,
+            instance_name: String::new(),
         }));
         let new_index = remaining.len() - 1;
         self.doc.primitives = remaining;

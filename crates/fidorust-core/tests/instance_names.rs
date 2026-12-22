@@ -1,0 +1,212 @@
+//! User-given names of component instances and pads (`NM` lines).
+
+use fidorust_core::fcd::{
+    builtin_libraries, parse_document, parse_document_with_project_library, parse_library,
+    serialize_clipboard, serialize_document, serialize_library,
+};
+use fidorust_core::properties::{selection_props_form, PropField, PropFieldValue};
+use fidorust_core::{Editor, Point, PropPatch};
+
+const NAMED: &str = "[FIDOCAD]\r\nMC 40 30 0 0 080\r\nNM R1 input\r\nPA 100 100 18 18 8 0 1\r\nNM Uscita à\r\nPA 200 100 18 18 8 0 1 2\r\nLI 0 0 10 10\r\n";
+
+fn names(text: &str) -> Vec<Option<String>> {
+    let doc = parse_document(text).unwrap();
+    doc.primitives
+        .iter()
+        .map(|p| p.instance_name().map(str::to_string))
+        .collect()
+}
+
+fn editor(text: &str) -> Editor {
+    let mut ed = Editor::new(builtin_libraries());
+    ed.load_text(text).unwrap();
+    ed
+}
+
+fn rename(ed: &mut Editor, name: &str) -> bool {
+    ed.apply_selection_props_patch(&PropPatch {
+        instance_name: Some(name.into()),
+        ..Default::default()
+    })
+    .unwrap()
+}
+
+fn hover(ed: &mut Editor, x: i32, y: i32) -> Option<String> {
+    let s = ed.world_to_screen(x as f32, y as f32);
+    ed.pointer_move(Point::new(x, y), s);
+    ed.hover_instance_name().map(str::to_string)
+}
+
+#[test]
+fn names_round_trip_on_their_own_line() {
+    let doc = parse_document(NAMED).unwrap();
+    assert_eq!(doc.warnings, 0);
+    assert_eq!(doc.primitives.len(), 4);
+    let out = serialize_document(&doc, None);
+    assert!(out.contains("MC 40 30 0 0 080\r\nNM R1 input\r\n"), "{out}");
+    assert!(out.contains("PA 100 100 18 18 8 0 1\r\nNM Uscita à\r\nPA 200 100 18 18 8 0 1 2\r\nLI"));
+    assert_eq!(names(&out), names(NAMED));
+    assert_eq!(names(&serialize_clipboard(&doc.primitives)), names(NAMED));
+}
+
+#[test]
+fn a_program_that_skips_nm_reads_the_same_drawing() {
+    let classic: String = NAMED
+        .split_inclusive("\r\n")
+        .filter(|l| !l.starts_with("NM"))
+        .collect();
+    let mut named = parse_document(NAMED).unwrap();
+    for p in &mut named.primitives {
+        p.set_instance_name("");
+    }
+    let plain = parse_document(&classic).unwrap();
+    assert_eq!(named.primitives, plain.primitives);
+    assert!(!serialize_document(&plain, None).contains("NM"));
+}
+
+#[test]
+fn nm_only_names_the_line_just_above() {
+    // After a line, after an unreadable pad, on another sheet, repeated, or empty.
+    let text = "[FIDOCAD]\nNM a\nPA 1 1 5 5 2 0\nLI 0 0 9 9\nNM b\nMC 5 5 0 0 080\nPA bad\nNM c\nPA 9 9 5 5 2 0\n[FIDOSHEET Two]\nNM d\nPA 2 2 5 5 2 0\nNM ok\nNM e\nPA 3 3 5 5 2 0\nNM\n";
+    let doc = parse_document(text).unwrap();
+    let all: Vec<_> = doc
+        .sheets
+        .iter()
+        .flat_map(|s| s.primitives.iter().map(|p| p.instance_name()))
+        .collect();
+    assert_eq!(all, [None, None, None, None, Some("ok"), None]);
+}
+
+#[test]
+fn library_definitions_keep_names() {
+    let text = "[FIDOLIB x]\r\n[A One]\r\nPA 100 100 5 5 2 0\r\nNM pin 1\r\n[B Two]\r\nNM stray\r\nMC 100 100 0 0 080\r\nNM U1\r\n";
+    let lib = parse_library(text).unwrap();
+    assert_eq!(
+        lib.components[0].primitives[0].instance_name(),
+        Some("pin 1")
+    );
+    assert_eq!(lib.components[1].primitives[0].instance_name(), Some("U1"));
+    let again = parse_library(&serialize_library(&lib)).unwrap();
+    assert_eq!(again.components, lib.components);
+    let (_, project) =
+        parse_document_with_project_library(&format!("[FIDOCAD]\r\n{text}")).unwrap();
+    assert_eq!(project.unwrap().components, lib.components);
+}
+
+#[test]
+fn properties_show_edit_and_clear_the_name() {
+    let mut ed = editor("[FIDOCAD]\nPA 100 100 18 18 8 0 1\nMC 200 200 0 0 080\nLI 0 0 9 9\n");
+    let form = |ed: &Editor, sel: &[usize]| {
+        let prims: Vec<_> = sel.iter().map(|&i| &ed.doc().primitives[i]).collect();
+        selection_props_form(&prims)
+            .into_iter()
+            .find(|f| f.id == PropField::InstanceName)
+            .map(|f| f.value)
+    };
+    let string = |s: &str| Some(PropFieldValue::String { value: s.into() });
+    assert_eq!(form(&ed, &[0]), string(""));
+    assert_eq!(form(&ed, &[1]), string(""));
+    assert_eq!(form(&ed, &[2]), None);
+    assert_eq!(form(&ed, &[0, 2]), None);
+
+    let s = ed.world_to_screen(100.0, 107.0);
+    ed.pointer_down(Point::new(100, 107), s, false, false);
+    ed.pointer_up(Point::new(100, 107));
+    assert_eq!(ed.selected(), [0]);
+    assert!(!rename(&mut ed, "  "));
+    assert!(rename(&mut ed, "  J1\r\nLI 0 0\t5 5 "));
+    assert_eq!(form(&ed, &[0]), string("J1 LI 0 0 5 5"));
+    assert_eq!(form(&ed, &[0, 1]), Some(PropFieldValue::Unset));
+    assert!(rename(&mut ed, ""));
+    assert_eq!(form(&ed, &[0]), string(""));
+    ed.undo();
+    assert_eq!(form(&ed, &[0]), string("J1 LI 0 0 5 5"));
+}
+
+#[test]
+fn hover_reports_only_named_objects_and_not_while_dragging() {
+    let mut ed = editor(NAMED);
+    assert_eq!(hover(&mut ed, 100, 107).as_deref(), Some("Uscita à"));
+    assert_eq!(hover(&mut ed, 40, 30).as_deref(), Some("R1 input"));
+    assert_eq!(hover(&mut ed, 200, 107), None);
+    assert_eq!(hover(&mut ed, 5, 5), None);
+    assert_eq!(hover(&mut ed, 300, 300), None);
+
+    hover(&mut ed, 100, 107);
+    let s = ed.world_to_screen(100.0, 107.0);
+    ed.pointer_down(Point::new(100, 107), s, false, false);
+    assert_eq!(ed.hover_instance_name(), None);
+    ed.pointer_up(Point::new(100, 107));
+    assert_eq!(ed.hover_instance_name(), Some("Uscita à"));
+}
+
+#[test]
+fn renaming_in_place_needs_one_component_or_pad() {
+    let mut ed = editor(NAMED);
+    let name = |ed: &Editor| ed.name_edit_session().map(|s| s.name);
+    assert_eq!(name(&ed), None);
+    for (sel, expected) in [
+        (vec![0], Some("R1 input")),
+        (vec![2], Some("")),
+        (vec![3], None),
+        (vec![0, 1], None),
+    ] {
+        ed.set_selected(sel);
+        assert_eq!(name(&ed).as_deref(), expected);
+        assert_eq!(ed.can_rename(), expected.is_some());
+    }
+    ed.set_selected(vec![1]);
+    let s = ed.world_to_screen(100.0, 107.0);
+    ed.pointer_down(Point::new(100, 107), s, false, false);
+    assert!(!ed.can_rename(), "mid-drag");
+    ed.pointer_up(Point::new(100, 107));
+    assert!(ed.can_rename());
+}
+
+#[test]
+fn name_editor_opens_at_the_pointer_or_below_the_object() {
+    let mut ed = editor(NAMED);
+    ed.set_selected(vec![1]);
+    let at = |ed: &Editor| ed.name_edit_session().map(|s| (s.wx.round(), s.wy.round()));
+    assert_eq!(at(&ed), Some((100.0, 109.0)));
+    hover(&mut ed, 97, 106);
+    assert_eq!(at(&ed), Some((97.0, 106.0)));
+    hover(&mut ed, 200, 107);
+    assert_eq!(at(&ed), Some((100.0, 109.0)));
+}
+
+#[test]
+fn all_names_are_listed_per_pane_except_hidden_or_moving_objects() {
+    let names = |ed: &Editor, pane| -> Vec<String> {
+        let labels = ed.pane_name_labels(pane);
+        labels.into_iter().map(|l| l.name).collect()
+    };
+    let mut ed = editor(NAMED);
+    assert_eq!(names(&ed, 0), ["R1 input", "Uscita à"]);
+    let pad = ed.pane_name_labels(0).remove(1);
+    assert_eq!((pad.wx, pad.wy), (100.0, 100.0));
+
+    hover(&mut ed, 100, 107);
+    let hovered = |ed: &Editor| ed.pane_name_labels(0).iter().map(|l| l.hovered).collect();
+    let flags: Vec<bool> = hovered(&ed);
+    assert_eq!(flags, [false, true]);
+
+    let s = ed.world_to_screen(100.0, 107.0);
+    ed.pointer_down(Point::new(100, 107), s, false, false);
+    assert_eq!(names(&ed, 0).len(), 2, "a click moves nothing");
+    let s = ed.world_to_screen(130.0, 137.0);
+    ed.pointer_move(Point::new(130, 137), s);
+    assert!(names(&ed, 0).is_empty(), "moving");
+    ed.pointer_up(Point::new(130, 137));
+    assert_eq!(names(&ed, 0).len(), 2);
+
+    ed.add_sheet();
+    ed.set_split(true);
+    ed.set_pane_sheet(0, 0);
+    ed.set_pane_sheet(1, 1);
+    assert_eq!(names(&ed, 0).len(), 2);
+    assert!(names(&ed, 1).is_empty());
+
+    ed.set_layer_show(1, false);
+    assert_eq!(names(&ed, 0), ["R1 input"]);
+}

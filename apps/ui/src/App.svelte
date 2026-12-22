@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { AppSession } from './app/appSession.svelte';
 	import { setAppSession } from './app/appContext';
-	import { listenSnapBypass } from './app/snapBypass';
+	import { listenAltKey } from './app/altKey';
 	import SheetPane from './canvas/SheetPane.svelte';
 	import AppOverlays from './chrome/AppOverlays.svelte';
 	import MenuBar from './chrome/MenuBar.svelte';
@@ -18,7 +18,7 @@
 
 	onMount(() => {
 		void app.init();
-		return listenSnapBypass(app);
+		return listenAltKey(app);
 	});
 
 	$effect(() => {

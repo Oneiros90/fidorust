@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PropField {
+    InstanceName,
     UseComponentLayers,
     Filled,
     Layer,
@@ -70,6 +71,8 @@ pub struct PropFormField {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PropPatch {
+    #[serde(default)]
+    pub instance_name: Option<String>,
     #[serde(default)]
     pub use_component_layers: Option<bool>,
     #[serde(default)]
@@ -190,7 +193,7 @@ fn field_kind(field: PropField) -> PropFieldKind {
         PropField::IntDiam => PropFieldKind::Int { min: 0, max: 100 },
         PropField::FontHeight | PropField::FontWidth => PropFieldKind::Int { min: 2, max: 100 },
         PropField::RotationAngle => PropFieldKind::Int { min: 0, max: 359 },
-        PropField::Text | PropField::FontFace => PropFieldKind::String,
+        PropField::InstanceName | PropField::Text | PropField::FontFace => PropFieldKind::String,
         PropField::Layer => PropFieldKind::Layer,
         PropField::PadStyle => PropFieldKind::PadStyle,
         PropField::PadReach => PropFieldKind::PadReach,
@@ -267,6 +270,12 @@ fn apply_field(p: &mut Primitive, field: PropField, value: &PropFieldValue) -> b
 
 fn patch_to_fields(patch: &PropPatch) -> BTreeMap<PropField, PropFieldValue> {
     let mut m = BTreeMap::new();
+    if let Some(v) = &patch.instance_name {
+        m.insert(
+            PropField::InstanceName,
+            PropFieldValue::String { value: v.clone() },
+        );
+    }
     if let Some(v) = patch.use_component_layers {
         m.insert(
             PropField::UseComponentLayers,

@@ -4,6 +4,7 @@ mod components;
 mod history;
 mod layers;
 mod pointer;
+mod rename;
 mod selection;
 mod sheets;
 mod text_edit;
@@ -11,6 +12,7 @@ mod tools;
 mod view;
 mod view_overlay;
 
+pub use rename::{NameEditSession, NameLabel};
 pub use selection::SameTarget;
 pub use tools::{DblClickAction, EditorError, TextEditSession, Tool};
 pub use view_overlay::{
@@ -296,6 +298,15 @@ impl Editor {
     pub fn hover_op(&self) -> Option<String> {
         let i = self.hover_index?;
         self.doc.primitives.get(i).map(Primitive::hover_label)
+    }
+
+    /// Name of the component or pad under the cursor. `None` when it has no name, and
+    /// while dragging: the hovered index is not refreshed then.
+    pub fn hover_instance_name(&self) -> Option<&str> {
+        if self.drag.is_some() {
+            return None;
+        }
+        self.doc.primitives.get(self.hover_index?)?.instance_name()
     }
 
     pub fn set_hover(&mut self, hover: Option<Point>) {
