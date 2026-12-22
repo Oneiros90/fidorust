@@ -4,9 +4,10 @@ use serde::Serialize;
 
 use super::tools::Drag;
 use super::Editor;
-use crate::geom::Point;
-use crate::hit::primitive_selectable;
-use crate::library::expanded_aabb;
+use crate::geom::{Aabb, Point};
+use crate::hit::{name_at, HitQuery};
+use crate::library::{expand_with_names, NameSpan};
+use crate::primitive::Primitive;
 
 /// Name of an object and the world point at its centre.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -28,7 +29,8 @@ pub struct NameEditSession {
 }
 
 impl Editor {
-    /// Every name on the sheet of `pane`, without the objects on hidden layers. Empty while
+    /// Every name on the sheet of `pane`, also of the parts inside components, without what is
+    /// on hidden layers. Empty while
     /// objects are being moved or placed: the labels would cover the place they go to.
     pub fn pane_name_labels(&self, pane: usize) -> Vec<NameLabel> {
         let placing = match &self.drag {
@@ -39,23 +41,50 @@ impl Editor {
         if placing {
             return Vec::new();
         }
-        let hover = self.pane_hover_index(pane);
-        let primitives = self.pane_sheet(pane).primitives.iter().enumerate();
-        primitives
-            .filter_map(|(i, p)| {
-                let name = p.instance_name()?;
-                if !primitive_selectable(p, &self.libs, &self.doc.layers) {
-                    return None;
+        let layers = &self.doc.layers;
+        let hover = self.hover_index.filter(|_| pane == self.active_pane());
+        let mut labels = Vec::new();
+        for (i, p) in self.pane_sheet(pane).primitives.iter().enumerate() {
+            if !p.is_nameable() {
+                continue;
+            }
+            let (parts, names) = expand_with_names(p, &self.libs);
+            let hovered = if hover == Some(i) {
+                self.hovered_name(&parts, &names)
+            } else {
+                None
+            };
+            for (n, span) in names.iter().enumerate() {
+                let parts = &parts[span.parts.clone()];
+                if !parts.iter().any(|q| layers.visible(q.layer())) {
+                    continue;
                 }
-                let bb = expanded_aabb(p, &self.libs);
-                Some(NameLabel {
-                    name: name.to_string(),
-                    hovered: hover == Some(i),
+                let mut bb = Aabb::empty();
+                for q in parts {
+                    bb.include_aabb(&q.aabb());
+                }
+                labels.push(NameLabel {
+                    name: span.name.to_string(),
+                    hovered: hovered == Some(n),
                     wx: f64::from(bb.min.x + bb.max.x) / 2.0,
                     wy: f64::from(bb.min.y + bb.max.y) / 2.0,
-                })
-            })
-            .collect()
+                });
+            }
+        }
+        labels
+    }
+
+    /// Which of the `names` of the hovered object the pointer is on.
+    pub(super) fn hovered_name(&self, parts: &[Primitive], names: &[NameSpan]) -> Option<usize> {
+        let (sx, sy) = self.pointer?;
+        let (x, y) = self.screen_to_world_xy(sx, sy);
+        let query = HitQuery {
+            x,
+            y,
+            zoom: self.zoom,
+            defaults: &self.doc.defaults,
+        };
+        name_at(parts, names, &self.doc.layers, query)
     }
 
     fn rename_target(&self) -> Option<usize> {

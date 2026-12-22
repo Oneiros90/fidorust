@@ -1,5 +1,7 @@
 //! Expand component instances and related queries.
 
+use std::ops::Range;
+
 use super::{ComponentDef, LibrarySet};
 use crate::consts::COMPONENT_MAX_DEPTH;
 use crate::geom::{Aabb, Transform};
@@ -7,40 +9,63 @@ use crate::layers::LayerId;
 use crate::primitive::Primitive;
 use crate::COMPONENT_ORIGIN;
 
+/// A name and the expanded primitives it stands for.
+pub struct NameSpan<'a> {
+    pub name: &'a str,
+    pub parts: Range<usize>,
+}
+
 pub fn expand_component(
     def: &ComponentDef,
     xf: Transform,
     libs: &LibrarySet,
     depth: u8,
 ) -> Vec<Primitive> {
-    if depth > COMPONENT_MAX_DEPTH {
-        return Vec::new();
-    }
     let mut out = Vec::new();
+    expand_into(def, xf, libs, depth, &mut out, &mut Vec::new());
+    out
+}
+
+fn expand_into<'a>(
+    def: &'a ComponentDef,
+    xf: Transform,
+    libs: &'a LibrarySet,
+    depth: u8,
+    out: &mut Vec<Primitive>,
+    names: &mut Vec<NameSpan<'a>>,
+) {
+    if depth > COMPONENT_MAX_DEPTH {
+        return;
+    }
     for p in &def.primitives {
-        if let Primitive::Component(m) = p {
-            if let Some((_, nested)) = libs.lookup(&m.name) {
-                let mut nested_xf = xf;
-                nested_xf.origin = xf.apply(m.pos, COMPONENT_ORIGIN);
-                nested_xf.rotations = (xf.rotations + m.rotations) % 4;
-                nested_xf.mirrored = xf.mirrored ^ m.mirrored;
-                let mut nested_out = expand_component(nested, nested_xf, libs, depth + 1);
-                if !m.use_component_layers {
-                    paint_primitives(&mut nested_out, m.layer);
-                }
-                out.extend(nested_out);
-            } else {
-                let mut q = p.clone();
-                q.apply_transform(xf);
-                out.push(q);
+        let start = out.len();
+        let named = p.instance_name().map(|name| {
+            let parts = start..start;
+            names.push(NameSpan { name, parts });
+            names.len() - 1
+        });
+        let nested = match p {
+            Primitive::Component(m) => libs.lookup(&m.name).map(|(_, def)| (m, def)),
+            _ => None,
+        };
+        if let Some((m, nested)) = nested {
+            let mut nested_xf = xf;
+            nested_xf.origin = xf.apply(m.pos, COMPONENT_ORIGIN);
+            nested_xf.rotations = (xf.rotations + m.rotations) % 4;
+            nested_xf.mirrored = xf.mirrored ^ m.mirrored;
+            expand_into(nested, nested_xf, libs, depth + 1, out, names);
+            if !m.use_component_layers {
+                paint_primitives(&mut out[start..], m.layer);
             }
         } else {
             let mut q = p.clone();
             q.apply_transform(xf);
             out.push(q);
         }
+        if let Some(i) = named {
+            names[i].parts.end = out.len();
+        }
     }
-    out
 }
 
 /// Highest layer index actually drawn: the instance layer, or the definition
@@ -60,28 +85,39 @@ pub fn max_used_layer_index(prims: &[Primitive], libs: &LibrarySet) -> usize {
 }
 
 pub fn expand_primitive(p: &Primitive, libs: &LibrarySet) -> Vec<Primitive> {
-    if let Primitive::Component(m) = p {
-        if let Some((_, def)) = libs.lookup(&m.name) {
-            let mut out = expand_component(
-                def,
-                Transform {
-                    origin: m.pos,
-                    rotations: m.rotations,
-                    mirrored: m.mirrored,
-                },
-                libs,
-                0,
-            );
-            if !m.use_component_layers {
-                paint_primitives(&mut out, m.layer);
-            }
-            out
-        } else {
-            vec![p.clone()]
+    expand_with_names(p, libs).0
+}
+
+/// [`expand_primitive`], with the names of `p` and of everything inside it. A name comes before
+/// the names it contains.
+pub fn expand_with_names<'a>(
+    p: &'a Primitive,
+    libs: &'a LibrarySet,
+) -> (Vec<Primitive>, Vec<NameSpan<'a>>) {
+    let mut names: Vec<NameSpan> = Vec::new();
+    names.extend(p.instance_name().map(|name| NameSpan { name, parts: 0..0 }));
+    let mut out = Vec::new();
+    let def = match p {
+        Primitive::Component(m) => libs.lookup(&m.name).map(|(_, def)| (m, def)),
+        _ => None,
+    };
+    if let Some((m, def)) = def {
+        let xf = Transform {
+            origin: m.pos,
+            rotations: m.rotations,
+            mirrored: m.mirrored,
+        };
+        expand_into(def, xf, libs, 0, &mut out, &mut names);
+        if !m.use_component_layers {
+            paint_primitives(&mut out, m.layer);
         }
     } else {
-        vec![p.clone()]
+        out.push(p.clone());
     }
+    if p.instance_name().is_some() {
+        names[0].parts.end = out.len();
+    }
+    (out, names)
 }
 
 /// Top-level `MC` names that do not resolve, with instance counts (case-insensitive grouping).

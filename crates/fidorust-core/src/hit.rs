@@ -4,7 +4,7 @@ use crate::consts::{HANDLE_RADIUS_PX, HIT_TOLERANCE_PX};
 use crate::document::PrimitiveDefaults;
 use crate::geom::{Aabb, Point};
 use crate::layers::LayerSet;
-use crate::library::LibrarySet;
+use crate::library::{LibrarySet, NameSpan};
 use crate::primitive::Primitive;
 
 /// True when `p` has any expanded geometry on a visible layer.
@@ -178,6 +178,28 @@ pub fn hit_test(
         }
     }
     best.map(|c| c.hit)
+}
+
+/// Index in `names` of the innermost name under the pointer, among the `parts` of one object
+/// (see [`crate::library::expand_with_names`]). A named part wins over the unnamed ones around
+/// it even where it has no ink, like in the hole of a pad. Parts within the click tolerance
+/// count only when the pointer is on none.
+pub fn name_at(
+    parts: &[Primitive],
+    names: &[NameSpan],
+    layers: &LayerSet,
+    q: HitQuery<'_>,
+) -> Option<usize> {
+    let depth = |i: usize| names.iter().filter(|n| n.parts.contains(&i)).count();
+    let ink = |p: &Primitive| p.opaque_at_xy(q.x, q.y, q.defaults.stroke_width_for(p) as f64);
+    let top = |tol: f64| {
+        let hits = parts.iter().enumerate().filter(|(_, p)| {
+            layers.visible(p.layer()) && (ink(p) || p.body_hit_xy(q.x, q.y, tol * tol))
+        });
+        hits.max_by_key(|(i, p)| (depth(*i), ink(p), p.layer().0, p.paint_order(), *i))
+    };
+    let (part, _) = top(0.0).or_else(|| top(HIT_TOLERANCE_PX / q.zoom.max(0.1) as f64))?;
+    names.iter().rposition(|n| n.parts.contains(&part))
 }
 
 pub fn hit_test_pt(

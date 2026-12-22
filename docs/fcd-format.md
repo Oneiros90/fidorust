@@ -216,7 +216,7 @@ NM <name…>
 - Written on the line right after the `MC` or `PA` it names. The name is the rest of the line (spaces allowed).
 - Written only when the object has a name, so unnamed objects are stored exactly as before.
 - An `NM` line that does not directly follow an `MC` or `PA` is skipped.
-- It works the same way in clipboard fragments and in library definitions.
+- It works the same way in clipboard fragments and in library definitions. On the sheet, the pads and components inside an instance show the names they have in its definition.
 
 Example:
 

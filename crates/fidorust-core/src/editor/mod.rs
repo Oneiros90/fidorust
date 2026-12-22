@@ -23,7 +23,7 @@ use crate::consts::{FIT_MARGIN, GRID_MAX, GRID_MIN, SNAP_MAX, SNAP_MIN};
 use crate::document::{Document, PrimitiveDefaults, ProjectSettings};
 use crate::geom::Point;
 use crate::layers::LayerId;
-use crate::library::LibrarySet;
+use crate::library::{expand_with_names, LibrarySet};
 use crate::primitive::Primitive;
 use crate::properties::{apply_selection_props, selection_props_form, PropPatch};
 
@@ -300,13 +300,19 @@ impl Editor {
         self.doc.primitives.get(i).map(Primitive::hover_label)
     }
 
-    /// Name of the component or pad under the cursor. `None` when it has no name, and
+    /// Name of the component or pad under the cursor. Inside a component, the name of the part
+    /// under the cursor comes before the one of the instance. `None` when there is no name, and
     /// while dragging: the hovered index is not refreshed then.
     pub fn hover_instance_name(&self) -> Option<&str> {
         if self.drag.is_some() {
             return None;
         }
-        self.doc.primitives.get(self.hover_index?)?.instance_name()
+        let p = self.doc.primitives.get(self.hover_index?)?;
+        let (parts, names) = expand_with_names(p, &self.libs);
+        match self.hovered_name(&parts, &names) {
+            Some(i) => Some(names[i].name),
+            None => p.instance_name(),
+        }
     }
 
     pub fn set_hover(&mut self, hover: Option<Point>) {

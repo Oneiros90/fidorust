@@ -210,3 +210,68 @@ fn all_names_are_listed_per_pane_except_hidden_or_moving_objects() {
     ed.set_layer_show(1, false);
     assert_eq!(names(&ed, 0), ["R1 input"]);
 }
+
+/// Component `chip`: a filled body, two named pads, one unnamed, and a named resistor. Pad 1 is
+/// at the origin.
+const CHIP: &str = "[FIDOLIB Test]\r\n{Test}\r\n[chip Chip]\r\nRP 90 90 170 130 0\r\nPA 100 100 10 10 4 0 1\r\nNM 1\r\nPA 120 100 10 10 4 0 1\r\nNM 2\r\nPA 140 100 10 10 4 0 1\r\n[pair Pair]\r\nMC 100 100 0 0 test.chip\r\nNM U1\r\nMC 100 200 0 0 test.chip\r\n";
+
+fn chip_editor(sheet: &str) -> Editor {
+    let mut lib = parse_library(CHIP).unwrap();
+    lib.file_stem = "test".into();
+    let mut ed = Editor::new(builtin_libraries());
+    ed.load_user_libraries(vec![lib]);
+    ed.load_text(&format!("[FIDOCAD]\r\n{sheet}")).unwrap();
+    ed
+}
+
+fn label_names(ed: &Editor) -> Vec<String> {
+    let labels = ed.pane_name_labels(0);
+    labels.into_iter().map(|l| l.name).collect()
+}
+
+#[test]
+fn names_inside_a_component_win_over_the_instance() {
+    let mut ed = chip_editor("MC 200 200 0 0 test.chip\r\nNM pippo\r\n");
+    assert_eq!(label_names(&ed), ["pippo", "1", "2"]);
+    for (x, y, name) in [
+        (204, 200, "1"),
+        (200, 200, "1"), // hole, and component origin
+        (220, 200, "2"),
+        (240, 200, "pippo"), // unnamed pad
+        (230, 200, "pippo"), // body between two pads
+        (206, 200, "pippo"), // body, within the click tolerance of pad 1
+        (250, 220, "pippo"),
+    ] {
+        assert_eq!(hover(&mut ed, x, y).as_deref(), Some(name), "{x} {y}");
+        let hovered: Vec<String> = ed
+            .pane_name_labels(0)
+            .into_iter()
+            .filter_map(|l| l.hovered.then_some(l.name))
+            .collect();
+        assert_eq!(hovered, [name], "{x} {y}");
+    }
+    let pin = ed.pane_name_labels(0).remove(2);
+    assert_eq!((pin.wx, pin.wy), (220.0, 200.0));
+
+    // Enter still renames the instance.
+    ed.set_selected(vec![0]);
+    hover(&mut ed, 220, 200);
+    assert_eq!(ed.name_edit_session().unwrap().name, "pippo");
+}
+
+#[test]
+fn names_inside_follow_rotation_and_nesting() {
+    let mut ed = chip_editor("MC 200 200 1 0 test.chip\r\n");
+    assert_eq!(label_names(&ed), ["1", "2"]);
+    let pin = ed.pane_name_labels(0).remove(1);
+    let (x, y) = (pin.wx as i32, pin.wy as i32);
+    assert_eq!((x, (y - 200).abs()), (200, 20));
+    assert_eq!(hover(&mut ed, x, y).as_deref(), Some("2"));
+
+    let mut ed = chip_editor("MC 200 200 0 0 test.pair\r\nNM outer\r\n");
+    assert_eq!(label_names(&ed), ["outer", "U1", "1", "2", "1", "2"]);
+    assert_eq!(hover(&mut ed, 220, 200).as_deref(), Some("2"));
+    assert_eq!(hover(&mut ed, 250, 220).as_deref(), Some("U1"));
+    assert_eq!(hover(&mut ed, 220, 300).as_deref(), Some("2"));
+    assert_eq!(hover(&mut ed, 250, 320).as_deref(), Some("outer"));
+}
