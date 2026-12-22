@@ -97,6 +97,10 @@ pub struct Editor {
     layer_color_edit: Option<usize>,
     draft: Option<Draft>,
     drag: Option<Drag>,
+    /// Snap as if the pitch were 1, whatever the sheet says (Alt held). Never serialized.
+    snap_bypass: bool,
+    /// Canvas position of the last pointer move, replayed when `snap_bypass` changes.
+    pointer: Option<(f32, f32)>,
     hover: Option<Point>,
     /// True when the last pointer position is over selectable geometry.
     hover_hit: bool,
@@ -138,6 +142,8 @@ impl Editor {
             layer_color_edit: None,
             draft: None,
             drag: None,
+            snap_bypass: false,
+            pointer: None,
             hover: None,
             hover_hit: false,
             hover_index: None,

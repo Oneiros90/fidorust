@@ -281,6 +281,7 @@ impl Editor {
     }
 
     pub fn clear_hover(&mut self) {
+        self.pointer = None;
         self.hover = None;
         self.hover_hit = false;
         self.hover_index = None;

@@ -430,6 +430,16 @@ impl App {
         self.editor.set_snap(x, y);
     }
 
+    /// Snap as if the pitch were 1 while `on` (Alt). Returns whether the scene must be redrawn.
+    #[wasm_bindgen]
+    pub fn set_snap_bypass(&mut self, on: bool) -> bool {
+        let changed = self.editor.set_snap_bypass(on);
+        if changed {
+            self.skip_draw = false;
+        }
+        changed
+    }
+
     #[wasm_bindgen]
     pub fn set_snap_enable(&mut self, on: bool) {
         self.editor.set_snap_enable(on);

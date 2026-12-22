@@ -111,8 +111,10 @@ pub(super) struct Draft {
 #[derive(Clone, Debug)]
 pub(super) enum Drag {
     Move {
-        start: crate::geom::Point,
-        last: crate::geom::Point,
+        /// Unsnapped pointer position at the start of the drag.
+        grab: crate::geom::Point,
+        /// Translation so far: snapped pointer minus snapped `grab`.
+        offset: crate::geom::Point,
         duplicate: bool,
     },
     Marquee {

@@ -75,6 +75,13 @@ impl Editor {
         }
     }
 
+    /// Translation of a move drag from `grab` to `world`. Both ends snap the same way, so
+    /// changing the pitch mid-drag does not make the selection jump away from the pointer.
+    fn move_offset(&self, grab: Point, world: Point) -> Point {
+        let (from, to) = (self.snap_pt(grab), self.snap_pt(world));
+        Point::new(to.x - from.x, to.y - from.y)
+    }
+
     pub fn pointer_down(&mut self, world: Point, screen: (f32, f32), shift: bool, pan_mod: bool) {
         self.pointer_down_at(
             world.x as f64,
@@ -125,12 +132,14 @@ impl Editor {
                             index: hit.index,
                             handle: h,
                         });
+                        // The handle stays put until the pointer moves, even if the pitch changes.
+                        self.pointer = None;
                         crate::ext::emit_edit(self, crate::ext::EditEvent::GeometryBegin);
                     } else {
                         self.begin_drag_checkpoint();
                         self.drag = Some(Drag::Move {
-                            start: pt,
-                            last: pt,
+                            grab: world,
+                            offset: Point::new(0, 0),
                             duplicate: false,
                         });
                         crate::ext::emit_edit(self, crate::ext::EditEvent::MoveDragBegin);
@@ -216,6 +225,7 @@ impl Editor {
 
     pub fn pointer_move_at(&mut self, hx: f64, hy: f64, world: Point, screen: (f32, f32)) {
         let pt = self.snap_pt(world);
+        self.pointer = Some(screen);
         self.hover = Some(pt);
         if self.drag.is_none() {
             self.refresh_hover_hit(hx, hy);
@@ -232,16 +242,19 @@ impl Editor {
         }
         match &self.drag {
             Some(Drag::Move {
-                last, duplicate, ..
+                grab,
+                offset,
+                duplicate,
             }) => {
                 let duplicate = *duplicate;
-                let delta = Point::new(pt.x - last.x, pt.y - last.y);
+                let target = self.move_offset(*grab, world);
+                let delta = Point::new(target.x - offset.x, target.y - offset.y);
                 if delta != Point::new(0, 0) {
                     if !duplicate {
                         self.translate_selected(delta);
                     }
-                    if let Some(Drag::Move { last, .. }) = &mut self.drag {
-                        *last = pt;
+                    if let Some(Drag::Move { offset, .. }) = &mut self.drag {
+                        *offset = target;
                     }
                     if !duplicate {
                         crate::ext::emit_edit(self, crate::ext::EditEvent::MoveDragChange);
@@ -294,14 +307,13 @@ impl Editor {
                 return;
             }
             Some(Drag::Move {
-                start,
+                grab,
                 duplicate: true,
                 ..
             }) => {
-                let dx = pt.x - start.x;
-                let dy = pt.y - start.y;
-                if dx != 0 || dy != 0 {
-                    self.insert_translated_clones(dx, dy);
+                let offset = self.move_offset(grab, world);
+                if offset != Point::new(0, 0) {
+                    self.insert_translated_clones(offset.x, offset.y);
                 }
             }
             _ => {}

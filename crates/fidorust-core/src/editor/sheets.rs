@@ -92,6 +92,7 @@ impl Editor {
         self.hover = pane.hover;
         self.hover_hit = pane.hover_hit;
         self.hover_index = pane.hover_index;
+        self.pointer = None;
         self.sync_view_sheet();
     }
 

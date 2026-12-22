@@ -53,15 +53,13 @@ impl Editor {
     /// Stamp a copy at the dragged selection. Keeps dragging the originals.
     pub fn stamp_drag_copy(&mut self) -> bool {
         let Some(Drag::Move {
-            start,
-            last,
-            duplicate,
+            offset, duplicate, ..
         }) = &self.drag
         else {
             return false;
         };
         let (dx, dy) = if *duplicate {
-            (last.x - start.x, last.y - start.y)
+            (offset.x, offset.y)
         } else {
             (0, 0)
         };
@@ -84,9 +82,7 @@ impl Editor {
 
     pub fn set_move_duplicate(&mut self, on: bool) {
         let Some(Drag::Move {
-            last,
-            start,
-            duplicate,
+            offset, duplicate, ..
         }) = &self.drag
         else {
             return;
@@ -94,12 +90,11 @@ impl Editor {
         if *duplicate == on {
             return;
         }
-        let last = *last;
-        let start = *start;
+        let offset = *offset;
         if on {
-            self.translate_selected(Point::new(start.x - last.x, start.y - last.y));
+            self.translate_selected(Point::new(-offset.x, -offset.y));
         } else {
-            self.translate_selected(Point::new(last.x - start.x, last.y - start.y));
+            self.translate_selected(offset);
         }
         if let Some(Drag::Move { duplicate, .. }) = &mut self.drag {
             *duplicate = on;
@@ -140,16 +135,16 @@ impl Editor {
                 .flat_map(|p| expand_primitive(p, &self.libs))
                 .collect(),
             Some(Drag::Move {
-                start,
-                last,
+                offset,
                 duplicate: true,
+                ..
             }) => {
                 let mut prims: Vec<Primitive> = self
                     .selected
                     .iter()
                     .filter_map(|&i| self.doc.primitives.get(i).cloned())
                     .collect();
-                translate_primitives(&mut prims, last.x - start.x, last.y - start.y);
+                translate_primitives(&mut prims, offset.x, offset.y);
                 prims
                     .iter()
                     .flat_map(|p| expand_primitive(p, &self.libs))

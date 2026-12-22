@@ -5,19 +5,39 @@ use crate::consts::{FIT_MARGIN, WHEEL_ZOOM_FACTOR, ZOOM_MAX_FIT, ZOOM_MAX_WHEEL,
 use crate::geom::{snap, Point};
 
 impl Editor {
-    pub fn snap_pt(&self, p: Point) -> Point {
-        if !self.doc.snap_enable {
-            return p;
+    /// Snap pitch in effect. Everything that snaps goes through here.
+    fn snap_pitch(&self) -> (i32, i32) {
+        if self.snap_bypass || !self.doc.snap_enable {
+            (1, 1)
+        } else {
+            (self.doc.snap, self.doc.snap_y)
         }
-        Point::new(snap(p.x, self.doc.snap), snap(p.y, self.doc.snap_y))
+    }
+
+    pub fn snap_pt(&self, p: Point) -> Point {
+        let (x, y) = self.snap_pitch();
+        Point::new(snap(p.x, x), snap(p.y, y))
+    }
+
+    /// Snap as if the pitch were 1 while `on`. Whatever follows the pointer (hover, drafts,
+    /// drags, ghosts) is updated at once, without waiting for the pointer to move.
+    /// Returns whether anything changed.
+    pub fn set_snap_bypass(&mut self, on: bool) -> bool {
+        if self.snap_bypass == on {
+            return false;
+        }
+        self.snap_bypass = on;
+        if let Some(screen) = self.pointer {
+            let (x, y) = self.screen_to_world_xy(screen.0, screen.1);
+            let world = self.screen_to_world(screen.0, screen.1);
+            self.pointer_move_at(x, y, world, screen);
+        }
+        true
     }
 
     /// Snap a translation so copies stay on the same lattice as the original.
     pub(super) fn snap_delta(&self, dx: i32, dy: i32) -> Point {
-        if !self.doc.snap_enable {
-            return Point::new(dx, dy);
-        }
-        Point::new(snap(dx, self.doc.snap), snap(dy, self.doc.snap_y))
+        self.snap_pt(Point::new(dx, dy))
     }
 
     pub fn wheel_zoom(&mut self, screen: (f32, f32), delta: f32) {
