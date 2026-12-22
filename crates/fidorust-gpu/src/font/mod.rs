@@ -11,7 +11,7 @@ mod system;
 #[cfg(not(target_arch = "wasm32"))]
 pub use system::load_system_monospace;
 
-pub use glyphs::{glyph_covers, glyph_triangles, install_hit_hooks};
+pub use glyphs::{glyph_bounds, glyph_covers, glyph_triangles, install_hit_hooks};
 pub use registry::{
     bundled_font_data, face_is_mono, font_file_bytes, register_font, registered_families,
 };

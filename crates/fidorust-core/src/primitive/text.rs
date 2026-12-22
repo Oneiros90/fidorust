@@ -147,11 +147,23 @@ impl Geometry for Text {
 
 impl HitTest for Text {
     fn body_hit(&self, x: f64, y: f64, tol2: f64) -> bool {
-        let Some((lx, ly, w, h)) = self.local_hit(x, y) else {
+        let (lx, ly) = self.to_local(x, y);
+        // Cheap reject before measuring glyphs: ink stays within one cell of the layout box.
+        let (wch, h) = self.cell();
+        let w = wch * self.text.chars().count().max(1) as f64;
+        let min_side = tol2.sqrt();
+        let (mx, my) = (wch + min_side, h + min_side);
+        if lx < -mx || lx > w + mx || ly < -my || ly > h + my {
             return false;
-        };
-        let pad = crate::consts::TEXT_HIT_PAD.max(tol2.sqrt());
-        lx >= -pad && lx <= w + pad && ly >= -pad && ly <= h + pad
+        }
+        // Rounding slack, so that a point exactly on the edge counts.
+        const EDGE: f64 = 1e-6;
+        // No click slop: the box hugs the characters. Only a side thinner than the
+        // tolerance (a lone `-`, or a label zoomed far out) grows to stay clickable.
+        let [x0, y0, x1, y1] = self.ink_box();
+        let px = ((min_side - (x1 - x0)) * 0.5).max(EDGE);
+        let py = ((min_side - (y1 - y0)) * 0.5).max(EDGE);
+        lx >= x0 - px && lx <= x1 + px && ly >= y0 - py && ly <= y1 + py
     }
 
     fn opaque_at(&self, x: f64, y: f64, _stroke_w: f64) -> bool {
@@ -251,10 +263,13 @@ fn set_style_bit(style: &mut u32, mask: u32, on: bool) {
 }
 
 impl Text {
-    fn local_hit(&self, x: f64, y: f64) -> Option<(f64, f64, f64, f64)> {
-        let n = self.text.chars().count().max(1) as f64;
-        let w = self.sx.max(1) as f64 * n;
-        let h = self.sy.max(1) as f64;
+    /// Character cell size `(advance, height)` in LU.
+    fn cell(&self) -> (f64, f64) {
+        (self.sx.max(1) as f64, self.sy.max(1) as f64)
+    }
+
+    /// World point → unmirrored local text space (x along the text, y down).
+    fn to_local(&self, x: f64, y: f64) -> (f64, f64) {
         let dx = x - self.pos.x as f64;
         let dy = y - self.pos.y as f64;
         let rad = (self.angle as f64).to_radians();
@@ -263,16 +278,72 @@ impl Text {
         if self.style & STYLE_MIRRORED != 0 {
             lx = -lx;
         }
-        Some((lx, ly, w, h))
+        (lx, ly)
+    }
+
+    /// Tight `[x0, y0, x1, y1]` around the drawn characters, in the space of
+    /// [`Self::to_local`]. Falls back to the character cells when nothing is
+    /// drawn (blank text) or no glyph metrics are installed.
+    fn ink_box(&self) -> [f64; 4] {
+        let (wch, h) = self.cell();
+        let shear = if self.style & STYLE_ITALIC != 0 {
+            ITALIC_SHEAR as f64
+        } else {
+            0.0
+        };
+        let mut ink: Option<[f64; 4]> = None;
+        for (i, ch) in self.text.chars().enumerate() {
+            let Some(b) = glyph_bounds(&self.font, ch) else {
+                continue;
+            };
+            let [u0, v0, u1, v1] = b.map(f64::from);
+            let i = i as f64;
+            let g = [
+                (i + u0 + (1.0 - v1) * shear) * wch,
+                v0 * h,
+                (i + u1 + (1.0 - v0) * shear) * wch,
+                v1 * h,
+            ];
+            ink = Some(match ink {
+                None => g,
+                Some(a) => [
+                    a[0].min(g[0]),
+                    a[1].min(g[1]),
+                    a[2].max(g[2]),
+                    a[3].max(g[3]),
+                ],
+            });
+        }
+        ink.unwrap_or_else(|| {
+            let n = self.text.chars().count().max(1) as f64;
+            [0.0, 0.0, (n + shear) * wch, h]
+        })
+    }
+
+    /// World AABB of the drawn characters, for marquee selection.
+    pub fn ink_aabb(&self) -> Aabb {
+        let [x0, y0, x1, y1] = self.ink_box();
+        let (sin, cos) = (self.angle as f32).to_radians().sin_cos();
+        let mut bb = Aabb::empty();
+        for (lx, ly) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+            let lx = if self.style & STYLE_MIRRORED != 0 {
+                -lx
+            } else {
+                lx
+            };
+            let (dx, dy) = TextLayout::map_offset(lx as f32, ly as f32, sin, cos);
+            bb.include(Point::new(
+                (self.pos.x as f32 + dx).round() as i32,
+                (self.pos.y as f32 + dy).round() as i32,
+            ));
+        }
+        bb
     }
 
     /// True when `(x, y)` lands on tessellated glyph ink (not the empty cell).
     fn glyph_ink_at(&self, x: f64, y: f64) -> bool {
-        let Some((mut lx, ly, _, h)) = self.local_hit(x, y) else {
-            return false;
-        };
-        let wch = self.sx.max(1) as f64;
-        let h = h.max(1e-9);
+        let (mut lx, ly) = self.to_local(x, y);
+        let (wch, h) = self.cell();
         if self.style & STYLE_ITALIC != 0 {
             lx -= (1.0 - ly / h) * wch * ITALIC_SHEAR as f64;
         }
@@ -300,6 +371,20 @@ static GLYPH_INK: OnceLock<GlyphInkFn> = OnceLock::new();
 /// GPU installs real Courier-Prime coverage; without it, glyph cells are hollow.
 pub fn set_glyph_ink(hit: GlyphInkFn) {
     let _ = GLYPH_INK.set(hit);
+}
+
+type GlyphBoundsFn = fn(&str, char) -> Option<[f32; 4]>;
+
+static GLYPH_BOUNDS: OnceLock<GlyphBoundsFn> = OnceLock::new();
+
+/// GPU installs outline extents `[u0, v0, u1, v1]` in the unit cell (`None` for
+/// blanks); without it, text is measured by its character cells.
+pub fn set_glyph_bounds(bounds: GlyphBoundsFn) {
+    let _ = GLYPH_BOUNDS.set(bounds);
+}
+
+fn glyph_bounds(font: &str, ch: char) -> Option<[f32; 4]> {
+    GLYPH_BOUNDS.get().and_then(|f| f(font, ch))
 }
 
 fn glyph_ink(font: &str, ch: char, u: f32, v: f32) -> bool {

@@ -20,20 +20,38 @@ thread_local! {
 /// (`0` = top of the em box). Descenders may exceed `1`.
 /// Unknown or empty `font` uses bundled Courier Prime.
 pub fn glyph_triangles(font: &str, ch: char) -> Vec<[f32; 2]> {
+    with_glyph(font, ch, <[_]>::to_vec)
+}
+
+/// Run `f` on the cached triangles of a glyph (empty for whitespace).
+fn with_glyph<R>(font: &str, ch: char, f: impl FnOnce(&[[f32; 2]]) -> R) -> R {
     if ch.is_whitespace() {
-        return Vec::new();
+        return f(&[]);
     }
     let key = cache_key(font);
     GLYPHS.with(|cache| {
-        {
-            let cache = cache.borrow();
-            if let Some(v) = cache.get(&(key.clone(), ch)) {
-                return v.clone();
-            }
-        }
-        let tris = tessellate_for_key(&key, ch);
-        cache.borrow_mut().insert((key, ch), tris.clone());
-        tris
+        let mut cache = cache.borrow_mut();
+        let tris = cache
+            .entry((key, ch))
+            .or_insert_with_key(|(key, ch)| tessellate_for_key(key, *ch));
+        f(tris)
+    })
+}
+
+/// Outline extents `[u0, v0, u1, v1]` in the unit cell of [`glyph_triangles`];
+/// `None` when the glyph draws nothing.
+pub fn glyph_bounds(font: &str, ch: char) -> Option<[f32; 4]> {
+    with_glyph(font, ch, |tris| {
+        let (first, rest) = tris.split_first()?;
+        let start = [first[0], first[1], first[0], first[1]];
+        Some(rest.iter().fold(start, |b, v| {
+            [
+                b[0].min(v[0]),
+                b[1].min(v[1]),
+                b[2].max(v[0]),
+                b[3].max(v[1]),
+            ]
+        }))
     })
 }
 
@@ -68,12 +86,13 @@ pub fn glyph_covers(font: &str, ch: char, u: f32, v: f32) -> bool {
         .any(|t| point_in_tri(u, v, t[0], t[1], t[2]))
 }
 
-/// Wire glyph coverage into core hit-testing (safe to call more than once).
+/// Wire glyph coverage and extents into core hit-testing (safe to call more than once).
 ///
 /// GPU injects this hook at runtime so `fidorust-core` can hit-test text without
 /// depending on tessellation. The inversion (gpu → core) is intentional.
 pub fn install_hit_hooks() {
     fidorust_core::primitive::set_glyph_ink(glyph_covers);
+    fidorust_core::primitive::set_glyph_bounds(glyph_bounds);
 }
 
 struct Metrics {

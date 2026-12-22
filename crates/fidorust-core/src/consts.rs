@@ -46,5 +46,3 @@ pub const HIT_TOLERANCE_PX: f64 = 6.0;
 pub const CONNECTION_RADIUS: f64 = 1.0;
 /// Unexpanded-component origin hit radius² (fallback when children miss).
 pub const COMPONENT_HIT_R2: f64 = 64.0;
-/// Text-hit padding in local glyph space.
-pub const TEXT_HIT_PAD: f64 = 2.0;

@@ -21,7 +21,7 @@ fn selectable_aabb(p: &Primitive, libs: &LibrarySet, layers: &LayerSet) -> Aabb 
     let mut bb = Aabb::empty();
     for q in crate::library::expand_primitive(p, libs) {
         if layers.visible(q.layer()) {
-            bb.include_aabb(&q.aabb());
+            bb.include_aabb(&q.selection_aabb());
         }
     }
     bb

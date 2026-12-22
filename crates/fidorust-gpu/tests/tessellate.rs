@@ -1,9 +1,11 @@
 mod common;
 
+use fidorust_core::hit::marquee_select;
 use fidorust_core::parse::{builtin_libraries, parse_document};
+use fidorust_core::primitive::{STYLE_ITALIC, STYLE_MIRRORED};
 use fidorust_core::{
-    CanvasTheme, Connection, Editor, Ellipse, LayerId, Line, PadAccess, PcbPad, PcbTrack, Point,
-    Primitive, Rect, Text, Tool, DEFAULT_FONT,
+    CanvasTheme, Connection, Editor, Ellipse, LayerId, LayerSet, Line, PadAccess, PcbPad, PcbTrack,
+    Point, Primitive, Rect, Text, TextLayout, Tool, DEFAULT_FONT,
 };
 use fidorust_gpu::font::{glyph_covers, install_hit_hooks};
 use fidorust_gpu::{tessellate_primitives, Rgb, Scene};
@@ -667,6 +669,107 @@ fn text_glyph_hole_clicks_through_to_fill() {
         false,
     );
     assert_eq!(ed.selected(), &[1], "ink of O should pick the text");
+}
+
+fn label(text: &str, angle: i32, style: u32) -> Text {
+    Text {
+        pos: Point::new(100, 100),
+        sy: 20,
+        sx: 15,
+        angle,
+        style,
+        layer: LayerId(0),
+        font: DEFAULT_FONT.into(),
+        text: text.into(),
+        simple: false,
+    }
+}
+
+/// Bounds of the drawn glyphs along / across the text direction, relative to its origin.
+fn drawn_box(t: &Text) -> [f64; 4] {
+    let (sin, cos) = (t.angle as f64).to_radians().sin_cos();
+    let scene = tessellate_primitives(&[Primitive::Text(t.clone())], &LayerSet::default());
+    assert!(!scene.fills.is_empty());
+    scene
+        .fills
+        .iter()
+        .fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, v| {
+            let (x, y) = TextLayout::unmap_offset(
+                v.x as f64 - t.pos.x as f64,
+                v.y as f64 - t.pos.y as f64,
+                sin,
+                cos,
+            );
+            [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]
+        })
+}
+
+#[test]
+fn text_hit_area_hugs_the_drawn_characters() {
+    install_hit_hooks();
+    // 6 px of click tolerance at zoom 4: must not widen a normal label.
+    let tol2 = 1.5 * 1.5;
+    for text in ["R1", "Agp", " x ", "a b"] {
+        for style in [
+            0,
+            STYLE_ITALIC,
+            STYLE_MIRRORED,
+            STYLE_ITALIC | STYLE_MIRRORED,
+        ] {
+            for angle in [0, 45, 90, 180, 270] {
+                let t = label(text, angle, style);
+                let [x0, y0, x1, y1] = drawn_box(&t);
+                let (sin, cos) = (angle as f32).to_radians().sin_cos();
+                let hit = |lx: f64, ly: f64| {
+                    let (dx, dy) = TextLayout::map_offset(lx as f32, ly as f32, sin, cos);
+                    Primitive::Text(t.clone()).body_hit_xy(
+                        100.0 + dx as f64,
+                        100.0 + dy as f64,
+                        tol2,
+                    )
+                };
+                let (cx, cy) = ((x0 + x1) * 0.5, (y0 + y1) * 0.5);
+                let e = 0.05;
+                // Slanted glyphs are boxed by their sheared cell corners.
+                let ex = if style & STYLE_ITALIC != 0 { 3.3 } else { e };
+                let ctx = format!("{text:?} style {style} angle {angle}");
+                for (x, y) in [(x0 + e, cy), (x1 - e, cy), (cx, y0 + e), (cx, y1 - e)] {
+                    assert!(hit(x, y), "{ctx}: ({x}, {y}) is on the label");
+                }
+                for (x, y) in [(x0 - ex, cy), (x1 + ex, cy), (cx, y0 - e), (cx, y1 + e)] {
+                    assert!(!hit(x, y), "{ctx}: ({x}, {y}) is off the label");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn thin_text_stays_clickable() {
+    install_hit_hooks();
+    let t = label("-", 0, 0);
+    let [x0, y0, x1, y1] = drawn_box(&t);
+    let (cx, cy) = (100.0 + (x0 + x1) * 0.5, 100.0 + (y0 + y1) * 0.5);
+    let p = Primitive::Text(t);
+    let side = (y1 - y0) * 2.0;
+    assert!(p.body_hit_xy(cx, cy + side * 0.49, side * side));
+    assert!(!p.body_hit_xy(cx, cy + side * 0.51, side * side));
+}
+
+#[test]
+fn marquee_selects_text_by_its_drawn_characters() {
+    install_hit_hooks();
+    let t = label("RRRRRR", 0, STYLE_ITALIC);
+    let [x0, y0, x1, y1] = drawn_box(&t);
+    let prims = [Primitive::Text(t)];
+    let select = |a: Point, b: Point| {
+        marquee_select(&prims, &builtin_libraries(), &LayerSet::default(), a, b)
+    };
+    let min = Point::new(100 + x0.floor() as i32 - 3, 100 + y0.floor() as i32);
+    let max = Point::new(100 + x1.ceil() as i32 + 3, 100 + y1.ceil() as i32);
+    assert_eq!(select(min, max), vec![0]);
+    let short = Point::new(100 + x1 as i32 - 2, max.y);
+    assert!(select(min, short).is_empty());
 }
 
 #[test]

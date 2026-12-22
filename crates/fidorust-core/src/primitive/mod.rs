@@ -26,8 +26,8 @@ pub use pcb_track::PcbTrack;
 pub use poly::Poly;
 pub use rect::Rect;
 pub use text::{
-    set_glyph_ink, Text, TextLayout, TextStyle, ITALIC_SHEAR, STYLE_BOLD, STYLE_ITALIC,
-    STYLE_MIRRORED, STYLE_UNDERLINE,
+    set_glyph_bounds, set_glyph_ink, Text, TextLayout, TextStyle, ITALIC_SHEAR, STYLE_BOLD,
+    STYLE_ITALIC, STYLE_MIRRORED, STYLE_UNDERLINE,
 };
 pub use traits::{Geometry, HitTest};
 
@@ -207,6 +207,14 @@ impl Primitive {
 
     pub fn aabb(&self) -> crate::geom::Aabb {
         dispatch_primitive!(self, |p| p.aabb())
+    }
+
+    /// Box a marquee must enclose: like [`Self::aabb`], but tight on text.
+    pub fn selection_aabb(&self) -> crate::geom::Aabb {
+        match self {
+            Self::Text(t) => t.ink_aabb(),
+            _ => self.aabb(),
+        }
     }
 
     pub fn control_points(&self) -> Vec<Point> {
