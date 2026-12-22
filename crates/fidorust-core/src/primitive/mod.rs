@@ -10,6 +10,7 @@ mod pad;
 mod pcb_board;
 mod pcb_pad;
 mod pcb_track;
+mod pin;
 mod poly;
 mod rect;
 mod text;
@@ -25,6 +26,7 @@ pub use pad::{PadAccess, PadStyle};
 pub use pcb_board::PcbBoard;
 pub use pcb_pad::PcbPad;
 pub use pcb_track::PcbTrack;
+pub use pin::Pin;
 pub use poly::Poly;
 pub use rect::Rect;
 pub use text::{
@@ -52,6 +54,7 @@ pub enum Primitive {
     Ellipse(Ellipse),
     Bezier(Bezier),
     Text(Text),
+    Pin(Pin),
     Connection(Connection),
     PcbTrack(PcbTrack),
     PcbPad(PcbPad),
@@ -69,6 +72,7 @@ impl Primitive {
             Primitive::Ellipse(_) => "ellipse",
             Primitive::Bezier(_) => "bezier",
             Primitive::Text(_) => "text",
+            Primitive::Pin(_) => "pin",
             Primitive::Connection(_) => "connection",
             Primitive::PcbTrack(_) => "track",
             Primitive::PcbPad(_) => "pad",
@@ -88,6 +92,7 @@ macro_rules! dispatch_primitive {
             $crate::primitive::Primitive::Ellipse($p) => $body,
             $crate::primitive::Primitive::Bezier($p) => $body,
             $crate::primitive::Primitive::Text($p) => $body,
+            $crate::primitive::Primitive::Pin($p) => $body,
             $crate::primitive::Primitive::Connection($p) => $body,
             $crate::primitive::Primitive::PcbTrack($p) => $body,
             $crate::primitive::Primitive::PcbPad($p) => $body,
@@ -131,6 +136,13 @@ impl Primitive {
     }
     pub fn text(t: Text) -> Self {
         Self::Text(t)
+    }
+    pub fn pin(pos: Point, layer: LayerId) -> Self {
+        Self::Pin(Pin {
+            pos,
+            layer,
+            instance_name: String::new(),
+        })
     }
     pub fn connection(pos: Point, layer: LayerId) -> Self {
         Self::Connection(Connection { pos, layer })
@@ -284,6 +296,7 @@ impl Primitive {
                     "TY"
                 }
             }
+            Primitive::Pin(_) => "PN",
             Primitive::Connection(_) => "SA",
             Primitive::PcbTrack(_) => "PL",
             Primitive::PcbPad(_) => "PA",
@@ -298,16 +311,20 @@ impl Primitive {
         }
     }
 
-    /// Component instances and pads can have a name.
+    /// Component instances, pads and pins can have a name.
     pub fn is_nameable(&self) -> bool {
-        matches!(self, Primitive::Component(_) | Primitive::PcbPad(_))
+        matches!(
+            self,
+            Primitive::Component(_) | Primitive::PcbPad(_) | Primitive::Pin(_)
+        )
     }
 
-    /// Name the user gave this object: only component instances and pads have one.
+    /// Name the user gave this object: only component instances, pads and pins have one.
     pub fn instance_name(&self) -> Option<&str> {
         match self {
             Primitive::Component(c) => Some(&c.instance_name),
             Primitive::PcbPad(p) => Some(&p.instance_name),
+            Primitive::Pin(p) => Some(&p.instance_name),
             _ => None,
         }
         .map(String::as_str)
@@ -319,6 +336,7 @@ impl Primitive {
         let slot = match self {
             Primitive::Component(c) => &mut c.instance_name,
             Primitive::PcbPad(p) => &mut p.instance_name,
+            Primitive::Pin(p) => &mut p.instance_name,
             _ => return false,
         };
         *slot = clean_instance_name(name);

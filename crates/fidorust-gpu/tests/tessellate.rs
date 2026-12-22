@@ -1003,3 +1003,14 @@ fn overlay_pcb_stroke_uses_track_width_not_line() {
         "pcb overlay must be filled like a track"
     );
 }
+
+#[test]
+fn a_pin_is_a_dot_half_as_big_as_a_junction() {
+    let mut ed = Editor::new(builtin_libraries());
+    let prims = &mut ed.doc_mut().primitives;
+    prims.push(Primitive::connection(Point::new(0, 0), LayerId(0)));
+    prims.push(Primitive::pin(Point::new(10, 0), LayerId(0)));
+    let scene = tessellate_editor(&ed);
+    let radii: Vec<_> = scene.circles.iter().map(|c| (c.rx, c.ry)).collect();
+    assert_eq!(radii, [(1.0, 1.0), (0.5, 0.5)]);
+}

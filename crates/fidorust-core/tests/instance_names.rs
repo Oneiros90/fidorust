@@ -1,11 +1,11 @@
-//! User-given names of component instances and pads (`NM` lines).
+//! User-given names of component instances, pads and pins (`NM` lines).
 
 use fidorust_core::fcd::{
     builtin_libraries, parse_document, parse_document_with_project_library, parse_library,
     serialize_clipboard, serialize_document, serialize_library,
 };
 use fidorust_core::properties::{selection_props_form, PropField, PropFieldValue};
-use fidorust_core::{Editor, Point, PropPatch};
+use fidorust_core::{Editor, LayerId, Point, Primitive, PropPatch, Tool};
 
 const NAMED: &str = "[FIDOCAD]\r\nMC 40 30 0 0 080\r\nNM R1 input\r\nPA 100 100 18 18 8 0 1\r\nNM Uscita à\r\nPA 200 100 18 18 8 0 1 2\r\nLI 0 0 10 10\r\n";
 
@@ -274,4 +274,39 @@ fn names_inside_follow_rotation_and_nesting() {
     assert_eq!(hover(&mut ed, 250, 220).as_deref(), Some("U1"));
     assert_eq!(hover(&mut ed, 220, 300).as_deref(), Some("2"));
     assert_eq!(hover(&mut ed, 250, 320).as_deref(), Some("outer"));
+}
+
+#[test]
+fn pin_tool_places_a_pin_with_a_name_and_a_layer() {
+    let mut ed = editor("[FIDOCAD]\r\n");
+    ed.set_layer(2);
+    ed.set_tool(Tool::from_id("pin"));
+    assert_eq!(ed.tool().id(), "pin");
+    let s = ed.world_to_screen(50.0, 60.0);
+    ed.pointer_down(Point::new(50, 60), s, false, false);
+    ed.pointer_up(Point::new(50, 60));
+    assert_eq!(
+        ed.doc().primitives,
+        [Primitive::pin(Point::new(50, 60), LayerId(2))]
+    );
+
+    ed.set_tool(Tool::Select);
+    ed.set_selected(vec![0]);
+    let form = selection_props_form(&[&ed.doc().primitives[0]]);
+    let ids: Vec<_> = form.iter().map(|f| f.id).collect();
+    assert_eq!(ids, [PropField::InstanceName, PropField::Layer]);
+    assert!(ed.can_rename());
+    let patch = PropPatch {
+        instance_name: Some("TP 1".into()),
+        layer: Some(3),
+        ..Default::default()
+    };
+    assert!(ed.apply_selection_props_patch(&patch).unwrap());
+    assert_eq!(hover(&mut ed, 50, 60).as_deref(), Some("TP 1"));
+
+    let text = serialize_document(ed.doc(), None);
+    assert!(text.contains("PN 50 60 3\r\nNM TP 1\r\n"), "{text}");
+    let again = parse_document(&text).unwrap();
+    assert_eq!(again.warnings, 0);
+    assert_eq!(again.primitives, ed.doc().primitives);
 }

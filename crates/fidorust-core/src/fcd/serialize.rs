@@ -6,8 +6,8 @@ use crate::library::{
     explode_user_components_in_document, fold_user_components_in_document, Library, LibrarySet,
 };
 use crate::primitive::{
-    Bezier, ComponentRef, Connection, Ellipse, Line, PadAccess, PcbBoard, PcbPad, PcbTrack, Poly,
-    Primitive, Rect, Text,
+    Bezier, ComponentRef, Connection, Ellipse, Line, PadAccess, PcbBoard, PcbPad, PcbTrack, Pin,
+    Poly, Primitive, Rect, Text,
 };
 
 use super::tokens::{font_token, plus_spaces, push_layer};
@@ -86,6 +86,10 @@ pub fn serialize_primitive(p: &Primitive) -> String {
                 "BE {} {} {} {} {} {} {} {}",
                 p0.x, p0.y, p1.x, p1.y, p2.x, p2.y, p3.x, p3.y
             ));
+            push_layer(&mut s, *layer);
+        }
+        Primitive::Pin(Pin { pos, layer, .. }) => {
+            s.push_str(&format!("PN {} {}", pos.x, pos.y));
             push_layer(&mut s, *layer);
         }
         Primitive::Connection(Connection { pos, layer }) => {

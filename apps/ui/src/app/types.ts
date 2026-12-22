@@ -11,6 +11,7 @@ export const TOOL_GROUPS = [
 		['ruler', 'ruler']
 	],
 	[
+		['pin', 'pin'],
 		['connection', 'connection'],
 		['line', 'line'],
 		['rect', 'rect'],

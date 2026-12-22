@@ -292,7 +292,7 @@ pub fn parse_lk_line(line: &str) -> Option<PadLink> {
     })
 }
 
-/// `NM <name>` — names the component instance or pad on the line just above.
+/// `NM <name>` — names the component instance, pad or pin on the line just above.
 ///
 /// On its own line, so `MC` and `PA` stay as classic FidoCAD wrote them.
 pub fn parse_nm_line(line: &str) -> Option<String> {
@@ -429,6 +429,12 @@ pub fn parse_primitive_line(line: &str) -> Option<Primitive> {
                 pos: t.point(0)?,
                 layer: t.layer_or_default(2),
             }))
+        }
+        "PN" => {
+            if t.len() < 2 {
+                return None;
+            }
+            Some(Primitive::pin(t.point(0)?, t.layer_or_default(2)))
         }
         "BE" => {
             if t.len() < 8 {

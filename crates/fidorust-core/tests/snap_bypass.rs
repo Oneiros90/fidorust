@@ -102,7 +102,7 @@ fn poly_vertices_and_preview_go_off_the_grid() {
 
 #[test]
 fn single_click_tools_place_off_the_grid() {
-    for tool in [Tool::Connection, Tool::PcbPad, Tool::Text] {
+    for tool in [Tool::Pin, Tool::Connection, Tool::PcbPad, Tool::Text] {
         let mut ed = editor(tool);
         ed.set_snap_bypass(true);
         down(&mut ed, 13, 17);

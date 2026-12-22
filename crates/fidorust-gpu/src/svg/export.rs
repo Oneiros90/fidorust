@@ -5,8 +5,8 @@ use fidorust_core::geom::Aabb;
 use fidorust_core::layers::LayerSet;
 use fidorust_core::library::{expand_primitive, LibrarySet};
 use fidorust_core::primitive::{
-    Bezier, Connection, Ellipse, Line, PadStyle, PcbPad, PcbTrack, Poly, Primitive, Rect, Text,
-    DEFAULT_FONT, STYLE_BOLD, STYLE_ITALIC, STYLE_MIRRORED, STYLE_UNDERLINE,
+    Bezier, Connection, Ellipse, Line, PadStyle, PcbPad, PcbTrack, Pin, Poly, Primitive, Rect,
+    Text, DEFAULT_FONT, STYLE_BOLD, STYLE_ITALIC, STYLE_MIRRORED, STYLE_UNDERLINE,
 };
 
 use crate::scene::PadHole;
@@ -193,6 +193,7 @@ fn write_prim(out: &mut String, p: &Primitive, color: &str, defaults: &Primitive
         Primitive::Ellipse(e) => write_ellipse_prim(out, e, color, stroke_w),
         Primitive::Bezier(b) => write_bezier_prim(out, b, color, stroke_w),
         Primitive::Text(t) => write_text_prim(out, t, color, stroke_w),
+        Primitive::Pin(p) => write_pin_prim(out, p, color),
         Primitive::Connection(c) => write_connection_prim(out, c, color),
         Primitive::PcbTrack(t) => write_track_prim(out, t, color),
         Primitive::PcbPad(pad) => write_pad_prim(out, pad, color),
@@ -357,6 +358,14 @@ fn write_text_prim(out: &mut String, t: &Text, color: &str, stroke_w: f32) {
         let (bx, by) = map(x1, size);
         write_stroke_line(out, ax, ay, bx, by, color, stroke_w);
     }
+}
+
+/// Half the dot [`write_connection_prim`] draws.
+fn write_pin_prim(out: &mut String, p: &Pin, color: &str) {
+    out.push_str(&format!(
+        r#"<circle cx="{:.2}" cy="{:.2}" r="0.65" fill="{color}"/>"#,
+        p.pos.x as f32, p.pos.y as f32
+    ));
 }
 
 fn write_connection_prim(out: &mut String, c: &Connection, color: &str) {

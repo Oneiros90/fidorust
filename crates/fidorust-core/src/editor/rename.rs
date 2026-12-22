@@ -1,4 +1,4 @@
-//! Names of component instances and pads on the sheet: all of them at once, and renaming in place.
+//! Names of component instances, pads and pins on the sheet: all of them at once, and renaming in place.
 
 use serde::Serialize;
 
@@ -95,7 +95,7 @@ impl Editor {
         (nameable && !self.scene_follows_pointer()).then_some(index)
     }
 
-    /// True when one component or pad is selected and nothing is being dragged or drawn.
+    /// True when one component, pad or pin is selected and nothing is being dragged or drawn.
     pub fn can_rename(&self) -> bool {
         self.rename_target().is_some()
     }

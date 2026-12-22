@@ -300,7 +300,7 @@ impl Editor {
         self.doc.primitives.get(i).map(Primitive::hover_label)
     }
 
-    /// Name of the component or pad under the cursor. Inside a component, the name of the part
+    /// Name of the component, pad or pin under the cursor. Inside a component, the name of the part
     /// under the cursor comes before the one of the instance. `None` when there is no name, and
     /// while dragging: the hovered index is not refreshed then.
     pub fn hover_instance_name(&self) -> Option<&str> {

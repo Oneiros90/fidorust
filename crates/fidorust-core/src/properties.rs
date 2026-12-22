@@ -2,8 +2,8 @@
 
 use crate::layers::LayerId;
 use crate::primitive::{
-    Bezier, ComponentRef, Connection, Ellipse, Line, PcbBoard, PcbPad, PcbTrack, Poly, Primitive,
-    Rect, Text,
+    Bezier, ComponentRef, Connection, Ellipse, Line, PcbBoard, PcbPad, PcbTrack, Pin, Poly,
+    Primitive, Rect, Text,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -171,6 +171,7 @@ fn attrib_order(first: &Primitive) -> &'static [PropField] {
         Primitive::Ellipse(_) => Ellipse::fields(),
         Primitive::Bezier(_) => Bezier::fields(),
         Primitive::Text(_) => Text::fields(),
+        Primitive::Pin(_) => Pin::fields(),
         Primitive::Connection(_) => Connection::fields(),
         Primitive::PcbTrack(_) => PcbTrack::fields(),
         Primitive::PcbPad(_) => PcbPad::fields(),

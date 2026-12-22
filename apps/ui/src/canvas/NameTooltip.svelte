@@ -3,7 +3,7 @@
 	import { focusAndSelect } from '../lib/focus';
 
 	/**
-	 * Name of a component or pad. `x`/`y` are CSS pixels in the canvas box.
+	 * Name of a component, pad or pin. `x`/`y` are CSS pixels in the canvas box.
 	 * With `onCommit` the name can be edited: Enter or leaving the field confirms, Esc cancels.
 	 */
 	let {

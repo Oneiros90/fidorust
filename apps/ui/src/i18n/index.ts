@@ -46,6 +46,7 @@ export function selectSameLabel(t: Dict, kind: string | null, name: string | nul
 		ellipse: t.selectSameEllipse,
 		bezier: t.selectSameBezier,
 		text: t.selectSameText,
+		pin: t.selectSamePin,
 		connection: t.selectSameConnection,
 		track: t.selectSameTrack,
 		pad: t.selectSamePad,

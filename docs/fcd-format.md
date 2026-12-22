@@ -59,12 +59,13 @@ You do not need to memorise these. They are listed so that a pasted block looks 
 | `EV` / `EP` | Empty / filled ellipse |
 | `PV` / `PP` | Empty / filled polygon |
 | `BE` | Curve (Bézier) |
+| `PN` | Pin: a small dot that marks a point (`PN x y [layer]`) |
 | `SA` | Electrical junction (connection dot) |
 | `TE` | Simple text (old style) |
 | `TY` | Normal text (size, angle, font, layer) |
 | `PL` | PCB track (with width) |
 | `PA` | PCB pad |
-| `NM` | Name of the component or pad on the line above |
+| `NM` | Name of the component, pad or pin on the line above |
 | `MC` | Library component (FidoCAD opcode; historically called a “macro”). Optional trailing layer: present → instance belongs to that layer; absent → use the definition’s layers. |
 
 A small complete example:
@@ -205,18 +206,18 @@ A lone `CN 045` is the old form: every instance of that name is one node. Progra
 
 ---
 
-## Component and pad names (`NM`)
+## Component, pad and pin names (`NM`)
 
-You can give a name to a component instance or a PCB pad in its properties (`R1`, `Output stage`, `GND`). FidoRust shows it in a tooltip when the cursor is over the object. It is not part of the drawing, so it is never printed or exported.
+You can give a name to a component instance, a PCB pad or a pin in its properties (`R1`, `Output stage`, `GND`). FidoRust shows it in a tooltip when the cursor is over the object. It is not part of the drawing, so it is never printed or exported.
 
 ```text
 NM <name…>
 ```
 
-- Written on the line right after the `MC` or `PA` it names. The name is the rest of the line (spaces allowed).
+- Written on the line right after the `MC`, `PA` or `PN` it names. The name is the rest of the line (spaces allowed).
 - Written only when the object has a name, so unnamed objects are stored exactly as before.
-- An `NM` line that does not directly follow an `MC` or `PA` is skipped.
-- It works the same way in clipboard fragments and in library definitions. On the sheet, the pads and components inside an instance show the names they have in its definition.
+- An `NM` line that does not directly follow an `MC`, `PA` or `PN` is skipped.
+- It works the same way in clipboard fragments and in library definitions. On the sheet, the pads, pins and components inside an instance show the names they have in its definition.
 
 Example:
 
@@ -225,9 +226,11 @@ MC 40 30 0 0 080
 NM R1
 PA 80 30 18 18 8 0 1
 NM Output +
+PN 20 30
+NM TP1
 ```
 
-The name has its own line so that `MC` and `PA` lines stay exactly as older programs expect them. Programs that do not know `NM` skip the unknown line and still load the object. Saving from those programs drops the name.
+The name has its own line so that `MC` and `PA` lines stay exactly as older programs expect them. Programs that do not know `NM` skip the unknown line and still load the object. Saving from those programs drops the name. `PN` is a FidoRust command too: programs that do not know it do not show the pin.
 
 ---
 

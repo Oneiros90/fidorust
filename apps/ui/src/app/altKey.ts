@@ -4,7 +4,7 @@ const TEXT_FIELD = 'input, textarea, select, [contenteditable]';
 
 /**
  * Holding Alt makes the snap pitch 1x1 for everything that snaps, and shows the names of all
- * the components and pads. Listens on the window in the capture phase, so the engine knows about
+ * the components, pads and pins. Listens on the window in the capture phase, so the engine knows about
  * Alt before any canvas or library handler runs.
  */
 export function listenAltKey(app: AppSession) {

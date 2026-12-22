@@ -28,6 +28,8 @@
 	{:else if name === 'text'}
 		<path d="M7.4 18 12 6.4 16.6 18" />
 		<path d="M9.1 13.4h5.8" />
+	{:else if name === 'pin'}
+		<circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
 	{:else if name === 'connection'}
 		<line x1="4" y1="12" x2="20" y2="12" />
 		<circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />

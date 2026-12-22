@@ -149,6 +149,10 @@ impl Editor {
                     self.begin_marquee(screen, shift);
                 }
             }
+            Tool::Pin => {
+                self.push_undo();
+                self.doc.insert(Primitive::pin(pt, self.layer));
+            }
             Tool::Connection => {
                 self.push_undo();
                 self.doc.insert(Primitive::Connection(Connection {

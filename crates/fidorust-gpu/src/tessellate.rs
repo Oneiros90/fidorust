@@ -2,14 +2,14 @@
 
 use std::collections::HashSet;
 
-use fidorust_core::consts::{AABB_CULL_EXPAND, VIEW_CULL_MARGIN};
+use fidorust_core::consts::{AABB_CULL_EXPAND, PIN_RADIUS, VIEW_CULL_MARGIN};
 use fidorust_core::document::PrimitiveDefaults;
 use fidorust_core::geom::{bezier_point, Point};
 use fidorust_core::layers::{LayerId, LayerSet};
 use fidorust_core::library::LibrarySet;
 use fidorust_core::primitive::{
-    Bezier, ComponentRef, Connection, Ellipse, Line, PcbBoard, PcbPad, PcbTrack, Poly, Primitive,
-    Rect, Text, BEZIER_SEGMENTS_DRAW, ITALIC_SHEAR, STYLE_ITALIC, STYLE_MIRRORED,
+    Bezier, ComponentRef, Connection, Ellipse, Line, PcbBoard, PcbPad, PcbTrack, Pin, Poly,
+    Primitive, Rect, Text, BEZIER_SEGMENTS_DRAW, ITALIC_SHEAR, STYLE_ITALIC, STYLE_MIRRORED,
 };
 use fidorust_core::{CanvasTheme, Tool};
 use lyon::math::point;
@@ -107,6 +107,14 @@ impl Tessellate for Connection {
             rgb,
             selected,
         );
+    }
+}
+
+impl Tessellate for Pin {
+    fn tessellate(&self, scene: &mut Scene, rgb: [f32; 4], selected: bool, _stroke_w: f32) {
+        let r = PIN_RADIUS as f32;
+        let (x, y) = (self.pos.x as f32, self.pos.y as f32);
+        scene.push_circle(x, y, r, r, 0.0, 0.0, rgb, selected);
     }
 }
 

@@ -1,4 +1,4 @@
-//! User-given names of component instances and pads.
+//! User-given names of component instances, pads and pins.
 
 /// One trimmed line: the `.fcd` stores the name as the rest of an `NM` line.
 pub fn clean_instance_name(raw: &str) -> String {
