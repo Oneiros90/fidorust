@@ -1,18 +1,16 @@
-//! Unexpanded component instance (FidoCAD `MC` line).
+//! Component instance (FidoCAD `MC` line).
 
-use serde::{Deserialize, Serialize};
-
+use super::{Primitive, Shape};
 use crate::consts::COMPONENT_HIT_R2;
-use crate::geom::{Aabb, Point};
+use crate::geom::{Aabb, Point, Transform};
 use crate::layers::LayerId;
+use crate::properties::{PropField, PropFieldValue};
 
-use super::traits::{set_pos, Geometry, HitTest};
-use crate::properties::{apply_layer, read_layer, PropField, PropFieldValue, PropSource};
-
-/// Unexpanded component instance. Body is expanded at draw/hit time.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// The artwork is expanded at draw and hit time.
+#[derive(Clone, Debug, PartialEq)]
 pub struct ComponentRef {
     pub pos: Point,
+    /// Clockwise quarter turns, from 0 to 3.
     pub rotations: u8,
     pub mirrored: bool,
     pub name: String,
@@ -20,66 +18,84 @@ pub struct ComponentRef {
     pub layer: LayerId,
     /// When true, expanded primitives keep the layers stored in the definition
     /// (classic FidoCAD). When false, the instance is painted onto [`Self::layer`].
-    #[serde(default)]
     pub use_component_layers: bool,
     /// Ties this instance to its label (see [`crate::labels`]).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label_id: Option<u32>,
 }
 
-impl Geometry for ComponentRef {
-    fn layer(&self) -> LayerId {
-        self.layer
-    }
-    fn set_layer(&mut self, layer: LayerId) {
-        self.layer = layer;
-    }
-    fn aabb(&self) -> Aabb {
-        Aabb {
-            min: Point::new(self.pos.x - 10, self.pos.y - 10),
-            max: Point::new(self.pos.x + 10, self.pos.y + 10),
+impl ComponentRef {
+    /// An upright instance with the layers of its definition.
+    pub fn new(name: impl Into<String>, pos: Point) -> Self {
+        Self {
+            pos,
+            rotations: 0,
+            mirrored: false,
+            name: name.into(),
+            standard: false,
+            layer: LayerId(0),
+            use_component_layers: true,
+            label_id: None,
         }
     }
+
+    pub fn transform(&self) -> Transform {
+        Transform {
+            origin: self.pos,
+            rotations: self.rotations,
+            mirrored: self.mirrored,
+        }
+    }
+}
+
+/// Geometry of the insertion point alone: the artwork needs the libraries.
+impl Shape for ComponentRef {
+    fn aabb(&self) -> Aabb {
+        Aabb::around(self.pos, Point::new(10, 10))
+    }
+
     fn control_points(&self) -> Vec<Point> {
         vec![self.pos]
     }
-    fn set_control_point(&mut self, index: usize, p: Point) {
-        set_pos(&mut self.pos, index, p);
-    }
-    fn transform_points(&mut self, f: impl Fn(Point) -> Point) {
-        self.pos = f(self.pos);
-    }
-}
 
-impl HitTest for ComponentRef {
+    fn for_each_point_mut(&mut self, mut f: impl FnMut(&mut Point)) {
+        f(&mut self.pos);
+    }
+
     fn body_hit(&self, x: f64, y: f64, tol2: f64) -> bool {
         self.pos.dist_sq_xy(x, y) <= COMPONENT_HIT_R2.max(tol2)
     }
-}
 
-impl PropSource for ComponentRef {
-    fn fields() -> &'static [PropField] {
+    fn prop_fields(&self) -> &'static [PropField] {
         &[PropField::UseComponentLayers]
     }
-    fn read(&self, field: PropField) -> Option<PropFieldValue> {
-        match field {
-            PropField::UseComponentLayers => Some(PropFieldValue::Bool {
-                value: self.use_component_layers,
-            }),
-            _ => read_layer(self.layer, field),
-        }
+
+    fn read_prop(&self, field: PropField) -> Option<PropFieldValue> {
+        (field == PropField::UseComponentLayers).then(|| self.use_component_layers.into())
     }
-    fn apply(&mut self, field: PropField, value: &PropFieldValue) -> bool {
+
+    fn apply_prop(&mut self, field: PropField, value: &PropFieldValue) -> bool {
         match (field, value) {
-            (PropField::UseComponentLayers, PropFieldValue::Bool { value: v }) => {
-                if self.use_component_layers == *v {
-                    return false;
-                }
-                self.use_component_layers = *v;
-                true
+            (PropField::UseComponentLayers, PropFieldValue::Bool { value }) => {
+                let before = std::mem::replace(&mut self.use_component_layers, *value);
+                before != *value
             }
-            (PropField::Layer, _) if self.use_component_layers => false,
-            _ => apply_layer(&mut self.layer, field, value),
+            _ => false,
         }
     }
+}
+
+/// Last segment of an `MC` name (`project.Rif70` → `Rif70`, `045` → `045`).
+pub(crate) fn macro_code(name: &str) -> &str {
+    match name.rsplit_once('.') {
+        Some((_, code)) if !code.is_empty() => code,
+        _ => name,
+    }
+}
+
+/// Name of every component in `prims`, as written in its `MC` line.
+pub fn component_names(prims: &[Primitive]) -> impl Iterator<Item = &str> {
+    prims.iter().filter_map(|p| match p {
+        Primitive::Component(c) => Some(c.name.as_str()),
+        _ => None,
+    })
 }

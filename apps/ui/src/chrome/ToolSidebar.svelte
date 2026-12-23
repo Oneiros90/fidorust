@@ -1,37 +1,34 @@
 <script lang="ts">
 	import { getAppSession } from '../app/appContext';
+	import { TOOL_GROUPS, TOOL_LABELS } from '../app/tools';
 	import ToolIcon from './ToolIcon.svelte';
-	import { TOOL_GROUPS } from '../app/types';
 
 	const app = getAppSession();
 </script>
 
-<nav class="tools" aria-label={app.t.tools}>
-	{#each TOOL_GROUPS as group, gi (gi)}
-		{#if gi > 0}
-			<hr class="sep" />
+<nav aria-label={app.t.tools}>
+	{#each TOOL_GROUPS as tools, i (i)}
+		{#if i > 0}
+			<hr />
 		{/if}
-		{#each group as [id, key] (id)}
+		{#each tools as tool (tool)}
+			{@const label = app.t[TOOL_LABELS[tool]]}
 			<button
-				class={['icon-btn', { active: app.status.tool === id }]}
-				title={app.t[key]}
-				aria-label={app.t[key]}
-				aria-pressed={app.status.tool === id}
-				onclick={() => app.tool(id)}
-				oncontextmenu={(e) => {
-					e.preventDefault();
-					e.stopPropagation();
-					app.openToolContextMenu(e.clientX, e.clientY, id);
-				}}
+				type="button"
+				title={label}
+				aria-label={label}
+				aria-pressed={app.status.tool === tool}
+				onclick={() => app.edit.setTool(tool)}
+				oncontextmenu={(e) => app.ui.openContextMenu(e, { kind: 'tool', tool })}
 			>
-				<ToolIcon name={id} />
+				<ToolIcon name={tool} />
 			</button>
 		{/each}
 	{/each}
 </nav>
 
 <style>
-	.tools {
+	nav {
 		width: 56px;
 		display: flex;
 		flex-direction: column;
@@ -42,11 +39,17 @@
 		border-right: 1px solid var(--border);
 		overflow: auto;
 	}
-
-	.sep {
+	hr {
 		width: 28px;
 		border: none;
 		border-top: 1px solid var(--border);
 		margin: 6px 0;
+	}
+	button {
+		width: 34px;
+		height: 34px;
+		padding: 0;
+		display: grid;
+		place-items: center;
 	}
 </style>

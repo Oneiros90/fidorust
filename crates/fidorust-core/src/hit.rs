@@ -1,94 +1,48 @@
 //! Hit-testing against flattened primitives.
 
+use std::borrow::Cow;
+
 use crate::consts::{HANDLE_RADIUS_PX, HIT_TOLERANCE_PX};
 use crate::document::PrimitiveDefaults;
 use crate::geom::{Aabb, Point};
 use crate::layers::LayerSet;
-use crate::library::LibrarySet;
+use crate::library::{artwork, LibrarySet};
 use crate::primitive::Primitive;
+
+/// What `p` is made of, hidden layers included. `None` when nothing of it is visible.
+fn selectable_artwork<'a>(
+    p: &'a Primitive,
+    libs: &LibrarySet,
+    layers: &LayerSet,
+) -> Option<Cow<'a, [Primitive]>> {
+    if let Some(layer) = p.assigned_layer() {
+        return layers.visible(layer).then(|| artwork(p, libs));
+    }
+    let parts = artwork(p, libs);
+    let is_visible = parts.iter().any(|part| layers.visible(part.layer()));
+    is_visible.then_some(parts)
+}
 
 /// True when `p` has any expanded geometry on a visible layer.
 pub fn primitive_selectable(p: &Primitive, libs: &LibrarySet, layers: &LayerSet) -> bool {
-    if !p.uses_component_layers() {
-        return layers.visible(p.layer());
-    }
-    crate::library::expand_primitive(p, libs)
-        .iter()
-        .any(|q| layers.visible(q.layer()))
+    selectable_artwork(p, libs, layers).is_some()
 }
 
-fn selectable_aabb(p: &Primitive, libs: &LibrarySet, layers: &LayerSet) -> Aabb {
-    let mut bb = Aabb::empty();
-    for q in crate::library::expand_primitive(p, libs) {
-        if layers.visible(q.layer()) {
-            bb.include_aabb(&q.selection_aabb());
-        }
-    }
-    bb
-}
-
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hit {
     pub index: usize,
+    /// Control point under the cursor, on a selected primitive.
     pub handle: Option<usize>,
 }
 
-struct Candidate {
-    handle: bool,
-    opaque: bool,
+/// Who wins under the cursor: the fields count in this order.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Rank {
+    is_handle: bool,
+    is_opaque: bool,
     layer: u8,
-    paint: u8,
+    paint_order: u8,
     index: usize,
-    hit: Hit,
-}
-
-impl Candidate {
-    fn beats(&self, other: &Self) -> bool {
-        match (self.handle, other.handle) {
-            (true, false) => true,
-            (false, true) => false,
-            _ => match (self.opaque, other.opaque) {
-                (true, false) => true,
-                (false, true) => false,
-                _ => {
-                    self.layer > other.layer
-                        || (self.layer == other.layer && self.paint > other.paint)
-                        || (self.layer == other.layer
-                            && self.paint == other.paint
-                            && self.index >= other.index)
-                }
-            },
-        }
-    }
-}
-
-/// World-space radius² matching a [`crate::consts::HANDLE_RADIUS_PX`] circle at `zoom`.
-fn handle_r2_world(zoom: f32) -> f64 {
-    let z = zoom.max(0.1) as f64;
-    let r = HANDLE_RADIUS_PX as f64 / z;
-    r * r
-}
-
-fn hit_prim(
-    p: &Primitive,
-    x: f64,
-    y: f64,
-    tol2: f64,
-    handle_r2: f64,
-    test_handles: bool,
-) -> Option<usize> {
-    if test_handles {
-        let handles = p.control_points();
-        for (i, h) in handles.iter().enumerate() {
-            if h.dist_sq_xy(x, y) <= handle_r2 {
-                return Some(i);
-            }
-        }
-    }
-    if p.body_hit_xy(x, y, tol2) {
-        Some(usize::MAX) // body, not a handle
-    } else {
-        None
-    }
 }
 
 /// World-space pick: unrounded LU, view zoom, and per-type stroke defaults.
@@ -111,98 +65,70 @@ pub fn hit_test(
     libs: &LibrarySet,
     layers: &LayerSet,
     selected: &[usize],
-    q: HitQuery<'_>,
-) -> Option<Hit> {
-    let HitQuery {
+    HitQuery {
         x,
         y,
         zoom,
         defaults,
-    } = q;
-    let tol = HIT_TOLERANCE_PX / zoom.max(0.1) as f64;
-    let tol2 = tol * tol;
-    let handle_r2 = handle_r2_world(zoom);
-    let mut best: Option<Candidate> = None;
+    }: HitQuery<'_>,
+) -> Option<Hit> {
+    let zoom = f64::from(zoom.max(0.1));
+    let tol2 = (HIT_TOLERANCE_PX / zoom).powi(2);
+    let handle_r2 = (f64::from(HANDLE_RADIUS_PX) / zoom).powi(2);
+    let on_handle = |p: Point| p.dist_sq_xy(x, y) <= handle_r2;
 
-    let consider = |best: &mut Option<Candidate>, cand: Candidate| {
-        if best.as_ref().is_none_or(|cur| cand.beats(cur)) {
-            *best = Some(cand);
+    let mut best: Option<(Rank, Hit)> = None;
+    let mut consider = |rank: Rank, handle: Option<usize>| {
+        if best.as_ref().is_none_or(|(top, _)| rank >= *top) {
+            let index = rank.index;
+            best = Some((rank, Hit { index, handle }));
         }
     };
 
     for (index, p) in prims.iter().enumerate() {
-        if !primitive_selectable(p, libs, layers) {
+        let Some(parts) = selectable_artwork(p, libs, layers) else {
             continue;
-        }
-        let expanded = crate::library::expand_primitive(p, libs);
-        let test_handles = selected.contains(&index);
-        for q in &expanded {
-            if !layers.visible(q.layer()) {
+        };
+        let is_selected = selected.contains(&index);
+        for part in parts.iter().filter(|part| layers.visible(part.layer())) {
+            let near = is_selected
+                .then(|| part.control_points().into_iter().position(on_handle))
+                .flatten();
+            if near.is_none() && !part.body_hit_xy(x, y, tol2) {
                 continue;
             }
-            if let Some(h) = hit_prim(q, x, y, tol2, handle_r2, test_handles) {
-                let is_handle = expanded.len() == 1 && h != usize::MAX;
-                let handle = if is_handle { Some(h) } else { None };
-                let ink = q.opaque_at_xy(x, y, defaults.stroke_width_for(q) as f64);
-                let opaque = is_handle || (layers.color(q.layer())[3] == 255 && ink);
-                consider(
-                    &mut best,
-                    Candidate {
-                        handle: is_handle,
-                        opaque,
-                        layer: q.layer().0,
-                        paint: q.paint_order(),
-                        index,
-                        hit: Hit { index, handle },
-                    },
-                );
-            }
+            // The points inside a component are no handles of it.
+            let handle = near.filter(|_| parts.len() == 1);
+            let has_ink = || {
+                let stroke = f64::from(defaults.stroke_width_for(part));
+                layers.color(part.layer())[3] == 255 && part.opaque_at_xy(x, y, stroke)
+            };
+            let rank = Rank {
+                is_handle: handle.is_some(),
+                is_opaque: handle.is_some() || has_ink(),
+                layer: part.layer().0,
+                paint_order: part.paint_order(),
+                index,
+            };
+            consider(rank, handle);
         }
-        if let Primitive::Component(m) = p {
-            if m.pos.dist_sq_xy(x, y) <= handle_r2 {
-                consider(
-                    &mut best,
-                    Candidate {
-                        handle: test_handles,
-                        opaque: true,
-                        layer: m.layer.0,
-                        paint: 0,
-                        index,
-                        hit: Hit {
-                            index,
-                            handle: test_handles.then_some(0),
-                        },
-                    },
-                );
+        if let Primitive::Component(c) = p {
+            if on_handle(c.pos) {
+                let rank = Rank {
+                    is_handle: is_selected,
+                    is_opaque: true,
+                    layer: c.layer.0,
+                    paint_order: 0,
+                    index,
+                };
+                consider(rank, is_selected.then_some(0));
             }
         }
     }
-    best.map(|c| c.hit)
+    best.map(|(_, hit)| hit)
 }
 
-pub fn hit_test_pt(
-    prims: &[Primitive],
-    libs: &LibrarySet,
-    layers: &LayerSet,
-    selected: &[usize],
-    pt: Point,
-    zoom: f32,
-) -> Option<Hit> {
-    let defaults = PrimitiveDefaults::default();
-    hit_test(
-        prims,
-        libs,
-        layers,
-        selected,
-        HitQuery {
-            x: pt.x as f64,
-            y: pt.y as f64,
-            zoom,
-            defaults: &defaults,
-        },
-    )
-}
-
+/// Primitives whose visible part is all inside the box from `a` to `b`.
 pub fn marquee_select(
     prims: &[Primitive],
     libs: &LibrarySet,
@@ -210,419 +136,188 @@ pub fn marquee_select(
     a: Point,
     b: Point,
 ) -> Vec<usize> {
-    let minx = a.x.min(b.x);
-    let maxx = a.x.max(b.x);
-    let miny = a.y.min(b.y);
-    let maxy = a.y.max(b.y);
-    let mut out = Vec::new();
-    for (i, p) in prims.iter().enumerate() {
-        if !primitive_selectable(p, libs, layers) {
-            continue;
+    let marquee = Aabb::from_points([a, b]);
+    let is_inside = |p: &Primitive| {
+        let mut bb = Aabb::empty();
+        for part in selectable_artwork(p, libs, layers)
+            .iter()
+            .flat_map(|v| v.iter())
+        {
+            if layers.visible(part.layer()) {
+                bb.include_aabb(&part.selection_aabb());
+            }
         }
-        let bb = selectable_aabb(p, libs, layers);
-        if bb.is_empty() {
-            continue;
-        }
-        if bb.min.x >= minx && bb.max.x <= maxx && bb.min.y >= miny && bb.max.y <= maxy {
-            out.push(i);
-        }
-    }
-    out
+        !bb.is_empty() && marquee.contains(&bb)
+    };
+    (0..prims.len()).filter(|&i| is_inside(&prims[i])).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layers::LayerId;
-    use crate::primitive::{Line, Primitive, Rect, Text, DEFAULT_FONT};
+    use crate::fcd::{parse_document, parse_library};
 
-    fn line_prims() -> Vec<Primitive> {
-        vec![Primitive::Line(Line {
-            a: Point::new(0, 0),
-            b: Point::new(100, 0),
-            layer: LayerId(0),
-        })]
+    struct Scene {
+        prims: Vec<Primitive>,
+        libs: LibrarySet,
+        layers: LayerSet,
     }
 
-    fn pick(prims: &[Primitive], selected: &[usize], pt: Point, zoom: f32) -> Option<Hit> {
-        hit_test_pt(
-            prims,
-            &LibrarySet::default(),
-            &LayerSet::default(),
-            selected,
-            pt,
-            zoom,
-        )
+    impl Scene {
+        fn new(body: &str) -> Self {
+            let mut doc = parse_document(&format!("[FIDOCAD]\n{body}")).unwrap();
+            Self {
+                prims: std::mem::take(&mut doc.primitives),
+                libs: LibrarySet::default(),
+                layers: LayerSet::default(),
+            }
+        }
+
+        fn with_component(mut self, body: &str) -> Self {
+            let lib = parse_library(&format!("[FIDOLIB project]\n[C01 Test]\n{body}"));
+            self.libs.set_project(lib.unwrap());
+            self
+        }
+
+        fn hide(mut self, layer: usize) -> Self {
+            self.layers.get_mut(layer).unwrap().show = false;
+            self
+        }
+
+        fn translucent(mut self, layer: usize) -> Self {
+            self.layers.get_mut(layer).unwrap().color[3] = 80;
+            self
+        }
+
+        fn hit(&self, x: f64, y: f64, zoom: f32, selected: &[usize]) -> Option<Hit> {
+            let defaults = &PrimitiveDefaults::default();
+            let query = HitQuery {
+                x,
+                y,
+                zoom,
+                defaults,
+            };
+            hit_test(&self.prims, &self.libs, &self.layers, selected, query)
+        }
+
+        /// Primitive under `(x, y)` with nothing selected.
+        fn pick(&self, x: i32, y: i32) -> Option<usize> {
+            let hit = self.hit(x.into(), y.into(), 4.0, &[]);
+            hit.map(|h| h.index)
+        }
+
+        fn marquee(&self, a: (i32, i32), b: (i32, i32)) -> Vec<usize> {
+            let (a, b) = (Point::new(a.0, a.1), Point::new(b.0, b.1));
+            marquee_select(&self.prims, &self.libs, &self.layers, a, b)
+        }
     }
 
     #[test]
     fn handle_hit_is_screen_space() {
-        let prims = line_prims();
-        let selected = [0usize];
-        // 8 LU above the origin handle: 4 px at zoom 0.5 (inside 6 px), 32 px at zoom 4.
-        let pt = Point::new(0, 8);
-        let lo = pick(&prims, &selected, pt, 0.5);
-        assert_eq!(lo.and_then(|h| h.handle), Some(0));
-        let hi = pick(&prims, &selected, pt, 4.0);
-        assert!(hi.is_none());
-    }
-
-    #[test]
-    fn handle_hit_at_center_survives_high_zoom() {
-        let prims = line_prims();
-        let hit = pick(&prims, &[0], Point::new(0, 0), 40.0);
-        assert_eq!(hit.and_then(|h| h.handle), Some(0));
-    }
-
-    #[test]
-    fn higher_layer_wins_over_later_primitive() {
-        let prims = vec![
-            Primitive::Rect(Rect {
-                a: Point::new(0, 0),
-                b: Point::new(20, 20),
-                filled: true,
-                layer: LayerId(1),
-            }),
-            Primitive::Rect(Rect {
-                a: Point::new(0, 0),
-                b: Point::new(20, 20),
-                filled: true,
-                layer: LayerId(0),
-            }),
-        ];
-        let hit = pick(&prims, &[], Point::new(10, 10), 4.0);
-        assert_eq!(hit.map(|h| h.index), Some(0));
-    }
-
-    #[test]
-    fn later_primitive_wins_on_same_layer() {
-        let prims = vec![
-            Primitive::Rect(Rect {
-                a: Point::new(0, 0),
-                b: Point::new(20, 20),
-                filled: true,
-                layer: LayerId(0),
-            }),
-            Primitive::Rect(Rect {
-                a: Point::new(0, 0),
-                b: Point::new(20, 20),
-                filled: true,
-                layer: LayerId(0),
-            }),
-        ];
-        let hit = pick(&prims, &[], Point::new(10, 10), 4.0);
-        assert_eq!(hit.map(|h| h.index), Some(1));
+        let line = Scene::new("LI 0 0 100 0 0");
+        let handle = |y, zoom| line.hit(0.0, y, zoom, &[0]).map(|h| h.handle);
+        // 8 LU from the handle: 4 px at zoom 0.5 (inside 6 px), 32 px at zoom 4.
+        assert_eq!(handle(8.0, 0.5), Some(Some(0)));
+        assert_eq!(handle(8.0, 4.0), None);
+        assert_eq!(handle(0.0, 40.0), Some(Some(0)));
+        let not_selected = line.hit(0.0, 0.0, 4.0, &[]);
+        assert_eq!(not_selected.map(|h| h.handle), Some(None));
     }
 
     #[test]
     fn miss_when_not_on_geometry() {
-        let prims = line_prims();
-        let hit = pick(&prims, &[], Point::new(50, 20), 4.0);
-        assert!(hit.is_none());
-    }
-
-    fn pick_layers(prims: &[Primitive], layers: &LayerSet, pt: Point, zoom: f32) -> Option<Hit> {
-        hit_test_pt(prims, &LibrarySet::default(), layers, &[], pt, zoom)
+        assert_eq!(Scene::new("LI 0 0 100 0 0").pick(50, 20), None);
     }
 
     #[test]
-    fn opaque_under_hollow_stroke_slop_wins() {
-        let prims = vec![
-            Primitive::Rect(Rect {
-                a: Point::new(0, 0),
-                b: Point::new(20, 20),
-                filled: true,
-                layer: LayerId(0),
-            }),
-            Primitive::Rect(Rect {
-                a: Point::new(0, 0),
-                b: Point::new(20, 20),
-                filled: false,
-                layer: LayerId(1),
-            }),
-        ];
-        // 1 LU inside the top edge: hollow hit is click-slop only, fill is opaque.
-        let hit = pick(&prims, &[], Point::new(10, 1), 4.0);
-        assert_eq!(hit.map(|h| h.index), Some(0));
+    fn higher_layer_wins_over_later_primitive() {
+        let scene = Scene::new("RP 0 0 20 20 1\nRP 0 0 20 20 0");
+        assert_eq!(scene.pick(10, 10), Some(0));
+        let scene = Scene::new("RP 0 0 20 20 0\nRP 0 0 20 20 0");
+        assert_eq!(scene.pick(10, 10), Some(1), "later wins on the same layer");
     }
 
     #[test]
-    fn hollow_stroke_ink_still_wins_on_higher_layer() {
-        let prims = vec![
-            Primitive::Rect(Rect {
-                a: Point::new(0, 0),
-                b: Point::new(20, 20),
-                filled: true,
-                layer: LayerId(0),
-            }),
-            Primitive::Rect(Rect {
-                a: Point::new(0, 0),
-                b: Point::new(20, 20),
-                filled: false,
-                layer: LayerId(1),
-            }),
-        ];
-        let hit = pick(&prims, &[], Point::new(10, 0), 4.0);
-        assert_eq!(hit.map(|h| h.index), Some(1));
+    fn opaque_ink_wins_over_click_slop() {
+        let scene = Scene::new("RP 0 0 20 20 0\nRV 0 0 20 20 1");
+        assert_eq!(scene.pick(10, 1), Some(0), "near the stroke");
+        assert_eq!(scene.pick(10, 0), Some(1), "on the stroke");
     }
 
     #[test]
     fn pad_hole_clicks_through_to_track() {
-        use crate::primitive::{PadAccess, PadStyle, PcbPad, PcbTrack};
-        let prims = vec![
-            Primitive::PcbTrack(PcbTrack {
-                a: Point::new(0, 10),
-                b: Point::new(20, 10),
-                width: 4,
-                layer: LayerId(0),
-            }),
-            Primitive::PcbPad(PcbPad {
-                pos: Point::new(10, 10),
-                dx: 18,
-                dy: 18,
-                hole: 8,
-                style: PadStyle::Oval,
-                layer: LayerId(1),
-                access: PadAccess::Both,
-                label_id: None,
-            }),
-        ];
-        let through = pick(&prims, &[], Point::new(10, 10), 4.0);
-        assert_eq!(through.map(|h| h.index), Some(0));
-        let copper = pick(&prims, &[], Point::new(10, 16), 4.0);
-        assert_eq!(copper.map(|h| h.index), Some(1));
+        let scene = Scene::new("PL 0 10 20 10 4 0\nPA 10 10 18 18 8 0 1");
+        assert_eq!(scene.pick(10, 10), Some(0));
+        assert_eq!(scene.pick(10, 16), Some(1));
     }
 
     #[test]
     fn oval_pad_beats_later_track_on_same_layer() {
-        use crate::primitive::{PadAccess, PadStyle, PcbPad, PcbTrack};
-        // Same stacking as GPU: tracks are fills, oval pads are circles drawn after.
-        let prims = vec![
-            Primitive::PcbPad(PcbPad {
-                pos: Point::new(10, 10),
-                dx: 12,
-                dy: 12,
-                hole: 4,
-                style: PadStyle::Oval,
-                layer: LayerId(0),
-                access: PadAccess::Both,
-                label_id: None,
-            }),
-            Primitive::PcbTrack(PcbTrack {
-                a: Point::new(0, 10),
-                b: Point::new(20, 10),
-                width: 8,
-                layer: LayerId(0),
-            }),
-        ];
-        // Copper overlap (on the pad ring and on the track).
-        let overlap = pick(&prims, &[], Point::new(10, 13), 4.0);
-        assert_eq!(overlap.map(|h| h.index), Some(0));
-        // Drill: pad is hollow, track copper remains.
-        let hole = pick(&prims, &[], Point::new(10, 10), 4.0);
-        assert_eq!(hole.map(|h| h.index), Some(1));
+        // Same stacking as GPU: tracks are lines, oval pads are circles drawn after.
+        let scene = Scene::new("PA 10 10 12 12 4 0 0\nPL 0 10 20 10 8 0");
+        assert_eq!(scene.pick(10, 13), Some(0), "on both");
+        assert_eq!(scene.pick(10, 10), Some(1), "through the hole");
     }
 
     #[test]
     fn translucent_layer_defers_to_opaque_below() {
-        let mut layers = LayerSet::default();
-        layers.update(1, |l| l.color[3] = 80);
-        let prims = vec![
-            Primitive::Rect(Rect {
-                a: Point::new(0, 0),
-                b: Point::new(20, 20),
-                filled: true,
-                layer: LayerId(0),
-            }),
-            Primitive::Rect(Rect {
-                a: Point::new(0, 0),
-                b: Point::new(20, 20),
-                filled: true,
-                layer: LayerId(1),
-            }),
-        ];
-        let hit = pick_layers(&prims, &layers, Point::new(10, 10), 4.0);
-        assert_eq!(hit.map(|h| h.index), Some(0));
+        let scene = Scene::new("RP 0 0 20 20 0\nRP 0 0 20 20 1").translucent(1);
+        assert_eq!(scene.pick(10, 10), Some(0));
+        let scene = scene.translucent(0);
+        assert_eq!(scene.pick(10, 10), Some(1), "highest of the translucent");
     }
 
     #[test]
-    fn translucent_only_keeps_highest_layer() {
-        let mut layers = LayerSet::default();
-        layers.update(0, |l| l.color[3] = 80);
-        layers.update(1, |l| l.color[3] = 80);
-        let prims = vec![
-            Primitive::Rect(Rect {
-                a: Point::new(0, 0),
-                b: Point::new(20, 20),
-                filled: true,
-                layer: LayerId(0),
-            }),
-            Primitive::Rect(Rect {
-                a: Point::new(0, 0),
-                b: Point::new(20, 20),
-                filled: true,
-                layer: LayerId(1),
-            }),
-        ];
-        let hit = pick_layers(&prims, &layers, Point::new(10, 10), 4.0);
-        assert_eq!(hit.map(|h| h.index), Some(1));
-    }
-
-    fn sample_text(pos: Point, layer: LayerId, text: &str) -> Primitive {
-        Primitive::Text(Text {
-            pos,
-            sy: 4,
-            sx: 3,
-            angle: 0,
-            style: 0,
-            layer,
-            font: DEFAULT_FONT.into(),
-            text: text.into(),
-            simple: false,
-            label_id: None,
-        })
+    fn text_without_ink_clicks_through_to_fill() {
+        // Core has no fonts: a character cell is hollow.
+        let scene = Scene::new("RP 10 20 16 24 0\nTY 10 20 4 3 0 0 1 * AB");
+        assert_eq!(scene.pick(11, 21), Some(0));
+        let scene = Scene::new("TY 10 20 4 3 0 0 0 * AB");
+        assert_eq!(scene.pick(11, 21), Some(0), "nothing underneath");
     }
 
     #[test]
-    fn text_box_without_glyph_ink_clicks_through_to_fill() {
-        let prims = vec![
-            Primitive::Rect(Rect {
-                a: Point::new(10, 20),
-                b: Point::new(16, 24),
-                filled: true,
-                layer: LayerId(0),
-            }),
-            sample_text(Point::new(10, 20), LayerId(1), "AB"),
-        ];
-        // Inside the glyph cell, but core has no font tessellation so the box is hollow.
-        let hit = pick(&prims, &[], Point::new(11, 21), 4.0);
-        assert_eq!(hit.map(|h| h.index), Some(0));
+    fn hidden_layers_are_not_selected() {
+        let scene = Scene::new("RP 0 0 10 10 0\nRP 20 0 30 10 1").hide(0);
+        assert_eq!(scene.pick(5, 5), None);
+        assert_eq!(scene.pick(25, 5), Some(1));
+        assert_eq!(scene.marquee((-1, -1), (40, 20)), [1]);
     }
 
     #[test]
-    fn text_box_still_selectable_when_nothing_opaque_underneath() {
-        let prims = vec![sample_text(Point::new(10, 20), LayerId(0), "AB")];
-        let hit = pick(&prims, &[], Point::new(11, 21), 4.0);
-        assert_eq!(hit.map(|h| h.index), Some(0));
+    fn marquee_goes_either_way_and_encloses() {
+        let scene = Scene::new("LI 0 0 10 10 0\nLI 0 0 50 0 0");
+        assert_eq!(scene.marquee((10, 10), (0, 0)), [0]);
     }
 
-    fn two_layer_rects() -> Vec<Primitive> {
-        vec![
-            Primitive::Rect(Rect {
-                a: Point::new(0, 0),
-                b: Point::new(10, 10),
-                filled: true,
-                layer: LayerId(0),
-            }),
-            Primitive::Rect(Rect {
-                a: Point::new(20, 0),
-                b: Point::new(30, 10),
-                filled: true,
-                layer: LayerId(1),
-            }),
-        ]
+    /// A component with a part around (5, 5) on layer 0, and one around (35, 5) on layer 1.
+    fn two_layer_component() -> Scene {
+        Scene::new("MC 0 0 0 0 project.C01")
+            .with_component("RP 100 100 110 110 0\nRP 130 100 140 110 1")
     }
 
     #[test]
-    fn hidden_layer_is_not_hit() {
-        let mut layers = LayerSet::default();
-        layers.update(0, |l| l.show = false);
-        let hit = pick_layers(&two_layer_rects(), &layers, Point::new(5, 5), 4.0);
-        assert!(hit.is_none());
-        let visible = pick_layers(&two_layer_rects(), &layers, Point::new(25, 5), 4.0);
-        assert_eq!(visible.map(|h| h.index), Some(1));
+    fn hidden_part_of_a_component_is_not_hit() {
+        let scene = two_layer_component().hide(0);
+        assert_eq!(scene.pick(5, 5), None);
+        assert_eq!(scene.pick(35, 5), Some(0));
+        let scene = scene.hide(1);
+        assert_eq!(scene.pick(35, 5), None);
+        assert_eq!(scene.pick(0, 0), None, "not even by its origin");
     }
 
     #[test]
-    fn marquee_skips_hidden_layer() {
-        let mut layers = LayerSet::default();
-        layers.update(0, |l| l.show = false);
-        let sel = marquee_select(
-            &two_layer_rects(),
-            &LibrarySet::default(),
-            &layers,
-            Point::new(-1, -1),
-            Point::new(40, 20),
-        );
-        assert_eq!(sel, vec![1]);
-    }
-
-    fn fc_component() -> (LibrarySet, Primitive) {
-        use crate::library::{ComponentDef, Library};
-        use crate::primitive::ComponentRef;
-        let mut lib = Library::empty_project();
-        lib.components.push(ComponentDef {
-            key: "C01".into(),
-            name: "Test".into(),
-            category: String::new(),
-            primitives: vec![
-                Primitive::Rect(Rect {
-                    a: Point::new(100, 100),
-                    b: Point::new(110, 110),
-                    filled: true,
-                    layer: LayerId(0),
-                }),
-                Primitive::Rect(Rect {
-                    a: Point::new(130, 100),
-                    b: Point::new(140, 110),
-                    filled: true,
-                    layer: LayerId(1),
-                }),
-            ],
-        });
-        let mut libs = LibrarySet::default();
-        libs.set_project(lib);
-        let inst = Primitive::Component(ComponentRef {
-            pos: Point::new(0, 0),
-            rotations: 0,
-            mirrored: false,
-            name: "project.C01".into(),
-            standard: false,
-            layer: LayerId(0),
-            use_component_layers: true,
-            label_id: None,
-        });
-        (libs, inst)
+    fn marquee_encloses_the_visible_part_of_a_component() {
+        let scene = two_layer_component().hide(0);
+        assert!(scene.marquee((-1, -1), (12, 12)).is_empty());
+        assert_eq!(scene.marquee((29, -1), (41, 12)), [0]);
     }
 
     #[test]
-    fn hidden_component_layers_are_not_hit() {
-        let (libs, inst) = fc_component();
-        let prims = vec![inst];
-        let mut layers = LayerSet::default();
-        layers.update(0, |l| l.show = false);
-        // Visible part at (30,0)-(40,10); hidden rect at the origin.
-        assert!(hit_test_pt(&prims, &libs, &layers, &[], Point::new(5, 5), 4.0).is_none());
-        assert_eq!(
-            hit_test_pt(&prims, &libs, &layers, &[], Point::new(35, 5), 4.0).map(|h| h.index),
-            Some(0)
-        );
-        layers.update(1, |l| l.show = false);
-        assert!(hit_test_pt(&prims, &libs, &layers, &[], Point::new(35, 5), 4.0).is_none());
-        assert!(hit_test_pt(&prims, &libs, &layers, &[], Point::new(0, 0), 4.0).is_none());
-    }
-
-    #[test]
-    fn marquee_uses_visible_component_geometry() {
-        let (libs, inst) = fc_component();
-        let prims = vec![inst];
-        let mut layers = LayerSet::default();
-        layers.update(0, |l| l.show = false);
-        let around_hidden = marquee_select(
-            &prims,
-            &libs,
-            &layers,
-            Point::new(-1, -1),
-            Point::new(12, 12),
-        );
-        assert!(around_hidden.is_empty());
-        let around_visible = marquee_select(
-            &prims,
-            &libs,
-            &layers,
-            Point::new(29, -1),
-            Point::new(41, 12),
-        );
-        assert_eq!(around_visible, vec![0]);
+    fn origin_is_the_handle_of_a_component() {
+        let scene = two_layer_component();
+        let handle = |x, y| scene.hit(x, y, 4.0, &[0]).unwrap().handle;
+        assert_eq!(handle(0.0, 0.0), Some(0));
+        assert_eq!(handle(30.0, 0.0), None, "corner of a part");
     }
 }

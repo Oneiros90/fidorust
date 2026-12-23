@@ -1,43 +1,34 @@
 #!/usr/bin/env bash
-# Copy every Pro GitHub Release asset into dist/pro/<version>/.
-# Pages gets both fidorust-pro.bin (release name) and fidorust-pro.dat (loader URL).
+# Copy the Pro module of every GitHub release into <folder>/<version>/. Needs the gh CLI.
+#
+#   tools/stage-pro-modules.sh <folder>
+#
+# The app asks for the .dat file: github.io does not serve the .bin ones.
 set -euo pipefail
 
-root="$(cd "$(dirname "$0")/.." && pwd)"
-dest="${1:-"$root/apps/ui/dist/pro"}"
+folder="$1"
 repo="${GITHUB_REPOSITORY:-Oneiros90/fidorust}"
 
-mkdir -p "$dest"
+release="$(mktemp -d)"
+trap 'rm -rf "$release"' EXIT
 
-if ! command -v gh >/dev/null; then
-	echo "gh CLI is required" >&2
-	exit 1
-fi
-
-mapfile -t tags < <(gh release list --repo "$repo" --limit 200 --json tagName --jq '.[].tagName')
-
-staged=0
-for tag in "${tags[@]}"; do
+gh release list --repo "$repo" --limit 200 --json tagName --jq '.[].tagName' >"$release/tags"
+while read -r tag; do
 	[[ "$tag" == v* ]] || continue
-	ver="${tag#v}"
-	dir="$dest/$ver"
-	tmp="$(mktemp -d)"
-	src=""
-	if gh release download "$tag" --repo "$repo" --pattern 'fidorust-pro.bin' --dir "$tmp" --clobber >/dev/null 2>&1 \
-		&& [[ -f "$tmp/fidorust-pro.bin" ]]; then
-		src="$tmp/fidorust-pro.bin"
-	elif gh release download "$tag" --repo "$repo" --pattern 'fidorust-pro.dat' --dir "$tmp" --clobber >/dev/null 2>&1 \
-		&& [[ -f "$tmp/fidorust-pro.dat" ]]; then
-		src="$tmp/fidorust-pro.dat"
-	fi
-	if [[ -n "$src" ]]; then
-		mkdir -p "$dir"
-		cp "$src" "$dir/fidorust-pro.bin"
-		cp "$src" "$dir/fidorust-pro.dat"
-		echo "staged $tag -> pro/$ver/fidorust-pro.{bin,dat}"
-		staged=$((staged + 1))
-	fi
-	rm -rf "$tmp"
-done
+	for file in fidorust-pro.bin fidorust-pro.dat; do
+		if gh release download "$tag" --repo "$repo" --pattern "$file" --output "$release/module" \
+			--clobber </dev/null 2>/dev/null; then
+			mkdir -p "$folder/${tag#v}"
+			cp "$release/module" "$folder/${tag#v}/fidorust-pro.bin"
+			cp "$release/module" "$folder/${tag#v}/fidorust-pro.dat"
+			echo "added the module of $tag"
+			break
+		fi
+	done
+done <"$release/tags"
 
-echo "staged $staged pro module(s) into $dest"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+version="$(node -p "require('$root/apps/ui/package.json').version")"
+if [[ ! -f "$folder/$version/fidorust-pro.dat" ]]; then
+	echo "::warning::There is no Pro module for $version yet: Pro cannot be activated until its release."
+fi

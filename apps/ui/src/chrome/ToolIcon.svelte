@@ -1,5 +1,7 @@
 <script lang="ts">
-	let { name }: { name: string } = $props();
+	import type { ToolId } from '../app/tools';
+
+	let { name }: { name: ToolId | 'circuit' } = $props();
 </script>
 
 <svg
@@ -44,9 +46,6 @@
 		<path d="M8 19.8H4.2V16" />
 		<path d="M16 19.8h3.8V16" />
 		<rect x="7.2" y="7.2" width="9.6" height="9.6" />
-	{:else if name === 'component'}
-		<rect x="7.4" y="5.4" width="9.2" height="13.2" rx="1" />
-		<path d="M4.2 9h3.2M4.2 12h3.2M4.2 15h3.2M16.6 9h3.2M16.6 12h3.2M16.6 15h3.2" />
 	{:else if name === 'pan'}
 		<polyline points="9 7.2 12 4 15 7.2" />
 		<polyline points="9 16.8 12 20 15 16.8" />
@@ -63,17 +62,12 @@
 			<line x1="12" y1="13" x2="12" y2="9.4" />
 			<line x1="16.2" y1="13" x2="16.2" y2="10.2" />
 		</g>
-	{:else if name === 'zoom'}
-		<circle cx="10.5" cy="10.5" r="5.6" />
-		<line x1="14.6" y1="14.6" x2="19.4" y2="19.4" />
 	{:else if name === 'circuit'}
 		<rect x="7.5" y="6" width="9" height="12" rx="1.2" />
 		<path d="M4 9.5h3.5M4 12h3.5M4 14.5h3.5M16.5 9.5H20M16.5 12H20M16.5 14.5H20" />
 		<circle cx="5.2" cy="9.5" r="0.9" fill="currentColor" stroke="none" />
 		<circle cx="5.2" cy="12" r="0.9" fill="currentColor" stroke="none" />
 		<circle cx="5.2" cy="14.5" r="0.9" fill="currentColor" stroke="none" />
-	{:else}
-		<rect x="6" y="6" width="12" height="12" rx="1.2" />
 	{/if}
 </svg>
 

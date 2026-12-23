@@ -8,36 +8,47 @@ Developed by **Lorenzo Valente** ([lorenzo.valente.my](https://lorenzo.valente.m
 
 Web app: [oneiros90.github.io/fidorust](https://oneiros90.github.io/fidorust/)
 
-- Original `.fcd` format
-- WebGL2 canvas: the document stays in WASM, no JSON dump of primitives
-- Desktop (Windows / macOS / Linux) and web
-- Italian/English i18n, light/dark themes
-- Standard `stdlib` and `PCB` libraries included
+- Original `.fcd` format, [with a few additions](docs/fcd-format.md)
+- Fast on large drawings: the document stays in WebAssembly, and WebGL2 draws it
+- Desktop (Windows, macOS, Linux) and web
+- Italian and English, light and dark theme
+- Standard FidoCAD libraries (`stdlib`, `PCB`) included
 
 ## Technologies
 
-- [Rust](https://www.rust-lang.org/) — editor core, compiled to WebAssembly
-- [Tauri](https://v2.tauri.app/) 2 — desktop app (Windows, macOS, Linux)
-- [Svelte](https://svelte.dev/) 5 — user interface
-- [svelte-awesome-color-picker](https://github.com/Ennoriel/svelte-awesome-color-picker) — layer color picker
+- [Rust](https://www.rust-lang.org/): the editor, compiled to WebAssembly
+- [Svelte](https://svelte.dev/) 5: the interface
+- [Tauri](https://v2.tauri.app/) 2: the desktop app
+
+| Path | What it is |
+|------|------------|
+| `crates/fidorust-core` | Documents, files, libraries and the editor |
+| `crates/fidorust-gpu` | Drawing: WebGL2 canvas and SVG |
+| `crates/fidorust-wasm` | The two above, as a JavaScript class |
+| `apps/ui` | The interface |
+| `apps/ui/src-tauri` | The desktop app |
+| `tools` | Version bump, app icon, release scripts |
 
 ## Development
 
+It needs [Rust](https://rustup.rs/) and [Node.js](https://nodejs.org/) 22. Commands run from `apps/ui`.
+
 ```bash
-rustup target add wasm32-unknown-unknown
-cargo install wasm-pack
-cd apps/ui
 npm install
-npm run check          # svelte-check
-npm run format         # prettier (svelte plugin)
-npm run dev:web        # web at http://localhost:5173
-npm run dev:desktop    # desktop
+npm run dev:web        # web app at http://localhost:5173
+npm run dev:desktop    # desktop app
+npm run build          # installers of the desktop app
+npm run build:web      # web app, in dist
 ```
 
-Rust quality:
+Before a commit:
 
 ```bash
-cargo fmt --all --check
+npm test               # Rust and interface
+npm run check          # types of the interface
+npm run format         # format the interface
+cargo fmt --all
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
 ```
+
+`npm run bump` gives the project a new version and tags it. Pushing the tag builds the installers and the [site](https://oneiros90.github.io/fidorust/).

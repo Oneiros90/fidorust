@@ -57,8 +57,6 @@ export const it: typeof en = {
 	statusGrid: 'griglia',
 	statusOff: 'off',
 	hideComponentOrigin: 'Nascondi origine componente',
-	defaultLineWidth: 'Spessore di default delle linee',
-	defaultFill: 'Riempimento di default delle forme',
 	fit: 'Adatta alla finestra',
 	dualSheet: 'Doppio foglio',
 	sheets: 'Fogli',
@@ -249,6 +247,7 @@ export const it: typeof en = {
 	unresolvedComponentTimes: '×{n}',
 	close: 'Chiudi',
 	textPrompt: 'Testo',
+	editText: 'Modifica testo',
 	cancel: 'Annulla',
 	ok: 'OK',
 	updateTo: 'aggiorna a {version}',
@@ -295,15 +294,14 @@ export const it: typeof en = {
 	proDeactivate: 'Disattiva',
 	proLoadFailed:
 		'Impossibile caricare FidoRust Pro. Il disegno continua a funzionare senza le funzioni premium.',
-	proLoading: 'Caricamento di FidoRust Pro…',
 	circuitMode: 'Circuito',
 	circuitModeLocked: 'Modalità Circuito (FidoRust Pro)',
 	autoroute: 'Sbroglio…',
 	autorouteTitle: 'Sbroglio',
 	autorouteWidth: 'Larghezza pista',
 	autorouteClearance: 'Isolamento',
-	autorouteJumpers: 'Vias',
-	autorouteJumpersHint: "Se il lato in uso è chiuso, fora un vias e prosegue sull'altra faccia.",
+	autorouteVias: 'Vias',
+	autorouteViasHint: "Se il lato in uso è chiuso, fora un vias e prosegue sull'altra faccia.",
 	autorouteDiagonal: 'Angoli a 45°',
 	autorouteDiagonalHint: 'Se spento, le piste piegano solo a 90°.',
 	autorouteReplace: 'Elimina le piste esistenti',
@@ -322,8 +320,6 @@ export const it: typeof en = {
 	autoroutePadless: 'Pin collegati senza una piazzola corrispondente: {names}',
 	autorouteAmbiguous: 'Nomi usati da più di un componente: {names}',
 	autorouteAnonymous: 'Piazzole che non appartengono a un componente con un nome: {count}',
-	autorouteResult: '{routed} piste tracciate ({jumpers} vias). {failed} non sbrogliate.',
 	autoroutePartial:
-		'Sbrogliate {routed} piste ({jumpers} vias), ma {failed} connessioni non hanno trovato un percorso.',
-	autorouteNothing: 'Niente da sbrogliare.'
+		'Sbrogliate {routed} piste ({vias} vias), ma {failed} connessioni non hanno trovato un percorso.'
 };

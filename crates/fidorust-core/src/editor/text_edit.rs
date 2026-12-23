@@ -1,37 +1,40 @@
 //! In-place text editing and canvas double-click dispatch.
 
 use super::{DblClickAction, Editor, TextEditSession, Tool};
+use crate::geom::WorldPos;
 use crate::labels::labelled_object;
 use crate::primitive::{Primitive, Text};
 
 impl Editor {
-    pub fn text_edit_session(&self, index: usize) -> Option<TextEditSession> {
+    /// Text being edited in place.
+    pub fn editing_text(&self) -> Option<usize> {
+        self.editing_text
+    }
+
+    fn text_at(&self, index: usize) -> Option<&Text> {
         match self.doc.primitives.get(index)? {
-            Primitive::Text(Text {
-                pos,
-                sy,
-                sx,
-                angle,
-                style,
-                text,
-                ..
-            }) => Some(TextEditSession {
-                index,
-                text: text.clone(),
-                wx: pos.x,
-                wy: pos.y,
-                sx: *sx,
-                sy: *sy,
-                angle: *angle,
-                style: *style,
-            }),
+            Primitive::Text(t) => Some(t),
             _ => None,
         }
     }
 
-    pub(super) fn begin_text_edit_index(&mut self, index: usize) -> Option<TextEditSession> {
+    fn text_edit_session(&self, index: usize) -> Option<TextEditSession> {
+        let t = self.text_at(index)?;
+        Some(TextEditSession {
+            index,
+            text: t.text.clone(),
+            wx: t.pos.x,
+            wy: t.pos.y,
+            sx: t.sx,
+            sy: t.sy,
+            angle: t.angle,
+            style: t.style,
+        })
+    }
+
+    pub(super) fn begin_text_edit(&mut self, index: usize) -> Option<TextEditSession> {
         let session = self.text_edit_session(index)?;
-        self.selected = vec![index];
+        self.view.selected = vec![index];
         self.commit_drag_checkpoint();
         self.drag = None;
         self.editing_text = Some(index);
@@ -50,10 +53,7 @@ impl Editor {
     /// The text being edited, as it would be if the edit was confirmed now.
     pub fn text_in_edit(&self) -> Option<(usize, Text)> {
         let index = self.editing_text?;
-        let Primitive::Text(t) = self.doc.primitives.get(index)? else {
-            return None;
-        };
-        let mut t = t.clone();
+        let mut t = self.text_at(index)?.clone();
         if let Some(typed) = &self.typed_text {
             t.text.clone_from(typed);
         }
@@ -61,12 +61,8 @@ impl Editor {
     }
 
     /// Double-click: finish a polygon draft, edit text in place, or open properties.
-    pub fn handle_dblclick(&mut self, world: crate::geom::Point) -> DblClickAction {
-        self.handle_dblclick_at(world.x as f64, world.y as f64)
-    }
-
-    pub fn handle_dblclick_at(&mut self, x: f64, y: f64) -> DblClickAction {
-        if self.draft.as_ref().is_some_and(|d| d.tool == Tool::Poly) {
+    pub fn handle_dblclick(&mut self, at: impl Into<WorldPos>) -> DblClickAction {
+        if self.draft_tool() == Some(Tool::Poly) {
             self.finish_poly();
             return DblClickAction::None;
         }
@@ -75,32 +71,19 @@ impl Editor {
         }
         self.commit_drag_checkpoint();
         self.drag = None;
-        let Some(hit) = self.pick_at(x, y) else {
+        let Some(hit) = self.pick(at.into()) else {
             return DblClickAction::None;
         };
-        if let Some(session) = self.begin_text_edit_index(hit.index) {
+        if let Some(session) = self.begin_text_edit(hit.index) {
             return DblClickAction::TextEdit(session);
         }
         if self.tool != Tool::Select {
             return DblClickAction::None;
         }
-        if !self.selected.contains(&hit.index) {
-            self.selected = vec![hit.index];
+        if !self.view.selected.contains(&hit.index) {
+            self.view.selected = vec![hit.index];
         }
         DblClickAction::OpenProperties
-    }
-
-    /// Double-click handler: finish a polygon draft, or start in-place text edit.
-    pub fn begin_text_edit_at(&mut self, world: crate::geom::Point) -> Option<TextEditSession> {
-        match self.handle_dblclick(world) {
-            DblClickAction::TextEdit(session) => Some(session),
-            _ => None,
-        }
-    }
-
-    pub fn begin_text_edit_selected(&mut self) -> Option<TextEditSession> {
-        let index = *self.selected.first()?;
-        self.begin_text_edit_index(index)
     }
 
     pub fn commit_text_edit(&mut self, text: String) {
@@ -113,14 +96,14 @@ impl Editor {
         }
         // Emptying a label takes the name away: the text would stay there, but invisible.
         if text.trim().is_empty() && labelled_object(&self.doc.primitives, index).is_some() {
-            self.selected = vec![index];
+            self.view.selected = vec![index];
             self.delete_selected();
             return;
         }
-        if !self.selected.contains(&index) {
-            self.selected = vec![index];
+        if !self.view.selected.contains(&index) {
+            self.view.selected = vec![index];
         }
-        self.replace_selected_text(text);
+        self.replace_selected_text(&text);
     }
 
     pub fn cancel_text_edit(&mut self) {
@@ -130,21 +113,22 @@ impl Editor {
         }
     }
 
-    pub fn replace_selected_text(&mut self, text: String) {
-        let changed = self.selected.iter().any(|&i| {
-            matches!(
-                self.doc.primitives.get(i),
-                Some(Primitive::Text(Text { text: t, .. })) if *t != text
-            )
-        });
-        if !changed {
+    fn replace_selected_text(&mut self, text: &str) {
+        let is_other = |p: &Primitive| matches!(p, Primitive::Text(t) if t.text != text);
+        if !self.selected_primitives().any(is_other) {
             return;
         }
         self.push_undo();
-        for &i in &self.selected {
-            if let Some(Primitive::Text(Text { text: t, .. })) = self.doc.primitives.get_mut(i) {
-                *t = text.clone();
+        for &i in &self.view.selected {
+            if let Some(Primitive::Text(t)) = self.doc.primitives.get_mut(i) {
+                t.text = text.to_string();
             }
         }
+    }
+
+    /// Text for the selected texts, and for those that the Text tool will insert.
+    pub fn set_pending_text(&mut self, text: String) {
+        self.replace_selected_text(&text);
+        self.pending_text = text;
     }
 }

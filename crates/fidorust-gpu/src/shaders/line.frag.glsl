@@ -1,10 +1,11 @@
 #version 300 es
 precision highp float;
 in vec4 v_color;
-in vec2 v_uv;
+in float v_across;
 out vec4 frag;
 void main() {
-    float d = abs(v_uv.y);
-    if (d > 1.0) discard;
+    // Antialiasing also draws the pixels that the line only touches, with their centre outside.
+    // Without them thin lines are sharper.
+    if (abs(v_across) > 1.0) discard;
     frag = v_color;
 }

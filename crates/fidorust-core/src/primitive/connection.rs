@@ -1,46 +1,31 @@
 //! Electrical junction / connection dot.
 
-use serde::{Deserialize, Serialize};
-
+use super::Shape;
+use crate::consts::CONNECTION_RADIUS;
 use crate::geom::{Aabb, Point};
 use crate::layers::LayerId;
 
-use super::traits::{set_pos, Geometry, HitTest};
-use crate::properties::{apply_layer, read_layer, PropField, PropFieldValue, PropSource};
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Connection {
     pub pos: Point,
     pub layer: LayerId,
 }
 
-impl Geometry for Connection {
-    fn layer(&self) -> LayerId {
-        self.layer
-    }
-    fn set_layer(&mut self, layer: LayerId) {
-        self.layer = layer;
-    }
+impl Shape for Connection {
     fn aabb(&self) -> Aabb {
-        Aabb {
-            min: Point::new(self.pos.x - 2, self.pos.y - 2),
-            max: Point::new(self.pos.x + 2, self.pos.y + 2),
-        }
+        Aabb::around(self.pos, Point::new(2, 2))
     }
+
     fn control_points(&self) -> Vec<Point> {
         vec![self.pos]
     }
-    fn set_control_point(&mut self, index: usize, p: Point) {
-        set_pos(&mut self.pos, index, p);
-    }
-    fn transform_points(&mut self, f: impl Fn(Point) -> Point) {
-        self.pos = f(self.pos);
-    }
-}
 
-impl HitTest for Connection {
+    fn for_each_point_mut(&mut self, mut f: impl FnMut(&mut Point)) {
+        f(&mut self.pos);
+    }
+
     fn body_hit(&self, x: f64, y: f64, tol2: f64) -> bool {
-        let r = crate::consts::CONNECTION_RADIUS + tol2.sqrt();
+        let r = CONNECTION_RADIUS + tol2.sqrt();
         self.pos.dist_sq_xy(x, y) <= r * r
     }
 
@@ -50,17 +35,5 @@ impl HitTest for Connection {
 
     fn paint_order(&self) -> u8 {
         2
-    }
-}
-
-impl PropSource for Connection {
-    fn fields() -> &'static [PropField] {
-        &[]
-    }
-    fn read(&self, field: PropField) -> Option<PropFieldValue> {
-        read_layer(self.layer, field)
-    }
-    fn apply(&mut self, field: PropField, value: &PropFieldValue) -> bool {
-        apply_layer(&mut self.layer, field, value)
     }
 }

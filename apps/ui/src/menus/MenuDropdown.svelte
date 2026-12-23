@@ -1,58 +1,35 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { getAppSession } from '../app/appContext';
-	import { attachAnchoredMenu } from './clampMenu';
-	import { setCloseMenu } from './menuContext';
+	import { besidePreviousButton } from './placement';
 
-	let {
-		id,
-		label,
-		children
-	}: {
-		id: string;
-		label: string;
-		children: Snippet;
-	} = $props();
+	let { id, label, children }: { id: string; label: string; children: Snippet } = $props();
 
-	const app = getAppSession();
-	const open = $derived(app.menu === id);
-	setCloseMenu(() => app.closeMenu());
-
-	const clampDropdown = attachAnchoredMenu(() => 'below');
+	const { ui } = getAppSession();
+	const open = $derived(ui.menu === id);
 </script>
 
-<div class="menu">
-	<button type="button" class="menu-btn" onclick={() => app.toggleMenu(id)} aria-expanded={open}>
-		{label}
-	</button>
-	{#if open}
-		<div class="dropdown" {@attach clampDropdown}>{@render children()}</div>
-	{/if}
-</div>
+<button
+	type="button"
+	aria-haspopup="menu"
+	aria-expanded={open}
+	onclick={() => (ui.menu = open ? null : id)}
+>
+	{label}
+</button>
+{#if open}
+	<div class="menu-panel" role="menu" {@attach besidePreviousButton('below')}>
+		{@render children()}
+	</div>
+{/if}
 
 <style>
-	.menu {
-		position: relative;
-	}
-	.menu-btn {
+	button {
 		border: none;
 		background: transparent;
 		padding: 6px 10px;
 	}
-	.dropdown {
-		visibility: hidden;
-		position: fixed;
-		left: 0;
-		top: 0;
-		min-width: min(260px, calc(100vw - 16px));
-		background: var(--bg-menu);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		box-shadow: var(--shadow);
-		padding: 6px;
-		display: flex;
-		flex-direction: column;
+	.menu-panel {
 		z-index: var(--z-dropdown);
-		overscroll-behavior: contain;
 	}
 </style>

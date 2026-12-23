@@ -20,9 +20,6 @@
 	--z-modal: 10;
 	--z-context: 20;
 	--z-ghost: 40;
-	--export-checker-base: #d8d2cb;
-	--export-checker-tile: #eeeae4;
-	--export-checker-paper: #e8e4de;
 }
 
 :root[data-theme='white'] {
@@ -86,7 +83,6 @@ button {
 button:hover {
 	border-color: var(--accent);
 }
-button.active,
 button[aria-pressed='true'] {
 	background: var(--accent);
 	color: var(--accent-fg);
@@ -106,29 +102,89 @@ body.lib-dragging * {
 	user-select: none !important;
 }
 
-.icon-btn {
-	width: 34px;
-	height: 34px;
+/* Small icon in a list. */
+.flat-btn {
+	width: 24px;
+	height: 24px;
 	padding: 0;
+	flex-shrink: 0;
 	display: grid;
 	place-items: center;
-	font-size: 16px;
+	background: transparent;
+	border-color: transparent;
+	color: var(--fg-muted);
+}
+.flat-btn:hover:not(:disabled) {
+	color: var(--fg);
+}
+.flat-btn.danger:hover:not(:disabled) {
+	color: var(--danger);
+	border-color: var(--danger);
+}
+.flat-btn svg {
+	width: 14px;
+	height: 14px;
+	display: block;
 }
 
-.dialog-title {
-	margin: 0 0 12px;
-	font-size: 15px;
-	font-weight: 600;
+/* Menus of the menu bar, those inside them, and context menus. */
+.menu-panel {
+	position: fixed;
+	display: flex;
+	flex-direction: column;
+	min-width: min(260px, 100vw - 16px);
+	max-width: calc(100vw - 16px);
+	max-height: calc(100vh - 16px);
+	padding: 6px;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	background: var(--bg-menu);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	box-shadow: var(--shadow);
+}
+/* The menus inside one that scrolls could be cut. */
+.menu-panel:has(.menu-panel) {
+	overflow: visible;
+}
+.menu-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	padding: 6px 8px;
+	border: none;
+	border-radius: 4px;
+	background: transparent;
+	text-align: left;
+}
+.menu-item > .label {
+	flex: 1;
+	min-width: 0;
+}
+
+.dialog-text {
+	margin: 0 0 16px;
+	font-size: 13px;
+	line-height: 1.45;
 }
 
 .dialog-actions {
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: flex-end;
 	gap: 8px;
+}
+.dialog-actions > .danger {
+	margin-right: auto;
 }
 
 button.primary {
 	background: var(--accent);
 	color: var(--accent-fg);
 	border-color: var(--accent);
+}
+button.danger:not(.flat-btn) {
+	color: var(--danger);
+	border-color: var(--danger);
 }

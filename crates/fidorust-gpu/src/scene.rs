@@ -1,262 +1,211 @@
-//! GPU batches (world LU coordinates).
+//! GPU batches, in drawing units.
 
-use fidorust_core::geom::Point;
+use fidorust_core::{CanvasPalette, Point};
 use lyon::math::point;
 use lyon::path::Path;
 use lyon::tessellation::{
-    BuffersBuilder, FillOptions, FillRule, FillTessellator, FillVertex, VertexBuffers,
+    self, BuffersBuilder, FillOptions, FillRule, FillTessellator, VertexBuffers,
 };
 
-pub const DEFAULT_STROKE_W: f32 = 0.25;
+use crate::font::for_each_glyph;
+use crate::shapes::{ellipse_in, xy};
+use crate::theme::Rgba;
 
+/// Thick segment with round caps.
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct LineInstance {
-    pub ax: f32,
-    pub ay: f32,
-    pub bx: f32,
-    pub by: f32,
+    pub a: [f32; 2],
+    pub b: [f32; 2],
     pub width: f32,
-    pub r: f32,
-    pub g: f32,
-    pub b: f32,
-    pub a: f32,
-    pub selected: f32,
+    pub color: Rgba,
 }
 
+/// Corner of a triangle.
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct FillVertexGpu {
-    pub x: f32,
-    pub y: f32,
-    pub r: f32,
-    pub g: f32,
-    pub b: f32,
-    pub a: f32,
-    pub selected: f32,
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct FillVertex {
+    pub pos: [f32; 2],
+    pub color: Rgba,
 }
 
+/// Ellipse, either stroked or filled.
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct CircleInstance {
-    pub x: f32,
-    pub y: f32,
-    pub rx: f32,
-    pub ry: f32,
+    pub center: [f32; 2],
+    pub radii: [f32; 2],
+    /// Size of the hole of a filled ellipse, as a fraction of the radii.
     pub inner: f32,
+    /// Stroke width, `0` when filled.
     pub stroke: f32,
-    pub r: f32,
-    pub g: f32,
-    pub b: f32,
-    pub a: f32,
-    pub selected: f32,
+    pub color: Rgba,
 }
 
-/// Drill hole of a PCB pad (world LU). Punched after the pad's layer is drawn.
+/// Hole of a pad, punched once the layer of the pad is drawn.
 #[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct PadHole {
-    pub x: f32,
-    pub y: f32,
+    pub center: [f32; 2],
     pub r: f32,
 }
 
-/// Selection handle: world-space centre, drawn at a fixed screen-space radius.
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct HandleInstance {
-    pub x: f32,
-    pub y: f32,
+/// Where a layer ends in each batch.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LayerEnd {
+    pub fills: usize,
+    pub lines: usize,
+    pub circles: usize,
+    pub pad_holes: usize,
 }
 
-#[derive(Default)]
+/// Selection rectangle, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Marquee {
+    pub corners: [f32; 4],
+    pub color: [f32; 3],
+}
+
+/// Within a layer, fills are below lines and lines below circles.
+/// `Primitive::paint_order` makes hit-testing agree.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Scene {
+    pub fills: Vec<FillVertex>,
     pub lines: Vec<LineInstance>,
-    pub fills: Vec<FillVertexGpu>,
     pub circles: Vec<CircleInstance>,
-    pub handles: Vec<HandleInstance>,
-    pub marquee: Option<[f32; 4]>,
-    pub marquee_color: [f32; 3],
     pub pad_holes: Vec<PadHole>,
-    /// Exclusive end of each layer's slice in `fills` / `lines` / `circles` / `pad_holes`.
-    pub layer_fill_end: Vec<u32>,
-    pub layer_line_end: Vec<u32>,
-    pub layer_circ_end: Vec<u32>,
-    pub layer_hole_end: Vec<u32>,
+    /// From the bottom one up.
+    pub layers: Vec<LayerEnd>,
+    /// Centres of the handles of the selection.
+    pub handles: Vec<[f32; 2]>,
+    pub marquee: Option<Marquee>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Paint {
+    pub color: Rgba,
+    /// Width of what is not filled.
+    pub stroke: f32,
 }
 
 impl Scene {
-    pub fn flag(sel: bool) -> f32 {
-        if sel {
-            1.0
-        } else {
-            0.0
-        }
+    /// What was added since the previous call is a layer.
+    pub(crate) fn end_layer(&mut self) {
+        self.layers.push(LayerEnd {
+            fills: self.fills.len(),
+            lines: self.lines.len(),
+            circles: self.circles.len(),
+            pad_holes: self.pad_holes.len(),
+        });
     }
 
-    pub fn mark_layer_end(&mut self) {
-        self.layer_fill_end.push(self.fills.len() as u32);
-        self.layer_line_end.push(self.lines.len() as u32);
-        self.layer_circ_end.push(self.circles.len() as u32);
-        self.layer_hole_end.push(self.pad_holes.len() as u32);
-    }
-
-    pub fn layer_count(&self) -> usize {
-        self.layer_fill_end
-            .len()
-            .max(self.layer_line_end.len())
-            .max(self.layer_circ_end.len())
-            .max(self.layer_hole_end.len())
-    }
-
-    pub fn layer_items<'a, T>(ends: &[u32], items: &'a [T], i: usize) -> &'a [T] {
-        let start = if i == 0 {
-            0
-        } else {
-            ends.get(i - 1).copied().unwrap_or(0) as usize
-        };
-        let end = ends.get(i).copied().unwrap_or(start as u32) as usize;
-        let end = end.min(items.len());
-        let start = start.min(end);
-        &items[start..end]
-    }
-
-    pub fn push_line(&mut self, a: Point, b: Point, w: f32, rgb: [f32; 4], selected: bool) {
-        self.push_line_f(
-            a.x as f32, a.y as f32, b.x as f32, b.y as f32, w, rgb, selected,
-        );
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn push_line_f(
-        &mut self,
-        ax: f32,
-        ay: f32,
-        bx: f32,
-        by: f32,
-        w: f32,
-        rgb: [f32; 4],
-        selected: bool,
-    ) {
+    pub(crate) fn line(&mut self, a: [f32; 2], b: [f32; 2], paint: Paint) {
         self.lines.push(LineInstance {
-            ax,
-            ay,
-            bx,
-            by,
-            width: w,
-            r: rgb[0],
-            g: rgb[1],
-            b: rgb[2],
-            a: rgb[3],
-            selected: Self::flag(selected),
+            a,
+            b,
+            width: paint.stroke,
+            color: paint.color,
         });
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn push_circle(
-        &mut self,
-        x: f32,
-        y: f32,
-        rx: f32,
-        ry: f32,
-        inner: f32,
-        stroke: f32,
-        rgb: [f32; 4],
-        selected: bool,
-    ) {
-        self.circles.push(CircleInstance {
-            x,
-            y,
-            rx,
-            ry,
-            inner,
-            stroke,
-            r: rgb[0],
-            g: rgb[1],
-            b: rgb[2],
-            a: rgb[3],
-            selected: Self::flag(selected),
-        });
-    }
-
-    pub fn push_ellipse(
-        &mut self,
-        a: Point,
-        b: Point,
-        filled: bool,
-        stroke_w: f32,
-        rgb: [f32; 4],
-        selected: bool,
-    ) {
-        let cx = (a.x + b.x) as f32 / 2.0;
-        let cy = (a.y + b.y) as f32 / 2.0;
-        let rx = ((a.x - b.x).abs() as f32 / 2.0).max(0.5);
-        let ry = ((a.y - b.y).abs() as f32 / 2.0).max(0.5);
-        if filled {
-            self.push_circle(cx, cy, rx, ry, 0.0, 0.0, rgb, selected);
-        } else {
-            self.push_circle(cx, cy, rx, ry, 0.0, stroke_w, rgb, selected);
+    pub(crate) fn open_polyline(&mut self, pts: &[Point], paint: Paint) {
+        for side in pts.windows(2) {
+            self.line(xy(side[0]), xy(side[1]), paint);
         }
     }
 
-    pub fn stroke_poly(&mut self, pts: &[Point], closed: bool, w: f32, rgb: [f32; 4], sel: bool) {
-        for wdw in pts.windows(2) {
-            self.push_line(wdw[0], wdw[1], w, rgb, sel);
-        }
-        if closed && pts.len() > 2 {
-            self.push_line(*pts.last().unwrap(), pts[0], w, rgb, sel);
-        }
-    }
-
-    /// Convex quad with corners in order, in fractional LU.
-    pub fn fill_quad(&mut self, q: [(f32, f32); 4], rgb: [f32; 4]) {
-        for i in [0, 1, 2, 0, 2, 3] {
-            self.fills.push(FillVertexGpu {
-                x: q[i].0,
-                y: q[i].1,
-                r: rgb[0],
-                g: rgb[1],
-                b: rgb[2],
-                a: rgb[3],
-                selected: Self::flag(false),
-            });
-        }
-    }
-
-    pub fn fill_polygon(&mut self, pts: &[Point], rgb: [f32; 4], selected: bool) {
-        let mut builder = Path::builder();
-        builder.begin(point(pts[0].x as f32, pts[0].y as f32));
-        for p in &pts[1..] {
-            builder.line_to(point(p.x as f32, p.y as f32));
-        }
-        builder.close();
-        self.fill_path(&builder.build(), FillRule::NonZero, rgb, selected);
-    }
-
-    pub fn fill_path(&mut self, path: &Path, fill_rule: FillRule, rgb: [f32; 4], selected: bool) {
-        let mut buffers: VertexBuffers<FillVertexGpu, u16> = VertexBuffers::new();
-        let mut tess = FillTessellator::new();
-        let _ = tess.tessellate_path(
-            path,
-            &FillOptions::default().with_fill_rule(fill_rule),
-            &mut BuffersBuilder::new(&mut buffers, |v: FillVertex| FillVertexGpu {
-                x: v.position().x,
-                y: v.position().y,
-                r: rgb[0],
-                g: rgb[1],
-                b: rgb[2],
-                a: rgb[3],
-                selected: Self::flag(selected),
-            }),
-        );
-        for tri in buffers.indices.chunks(3) {
-            if tri.len() == 3 {
-                for &i in tri {
-                    if let Some(v) = buffers.vertices.get(i as usize) {
-                        self.fills.push(*v);
-                    }
-                }
+    pub(crate) fn polygon(&mut self, pts: &[Point], filled: bool, paint: Paint) {
+        if filled && pts.len() >= 3 {
+            let mut outline = Path::builder();
+            outline.begin(point(pts[0].x as f32, pts[0].y as f32));
+            for p in &pts[1..] {
+                outline.line_to(point(p.x as f32, p.y as f32));
             }
+            outline.close();
+            self.fill_path(&outline.build(), FillRule::NonZero, paint.color);
+            return;
+        }
+        self.open_polyline(pts, paint);
+        if pts.len() > 2 {
+            self.line(xy(pts[pts.len() - 1]), xy(pts[0]), paint);
         }
     }
+
+    /// Ellipse inscribed in the rectangle with corners `a` and `b`.
+    pub(crate) fn ellipse(&mut self, a: Point, b: Point, filled: bool, paint: Paint) {
+        let (center, radii) = ellipse_in(a, b);
+        self.circles.push(CircleInstance {
+            center,
+            radii,
+            inner: 0.0,
+            stroke: if filled { 0.0 } else { paint.stroke },
+            color: paint.color,
+        });
+    }
+
+    /// Filled ellipse with a hole, `inner` times as big as the ellipse.
+    pub(crate) fn disc(&mut self, center: [f32; 2], radii: [f32; 2], inner: f32, color: Rgba) {
+        self.circles.push(CircleInstance {
+            center,
+            radii,
+            inner,
+            stroke: 0.0,
+            color,
+        });
+    }
+
+    /// Convex quadrilateral with its corners in order.
+    pub(crate) fn fill_quad(&mut self, corners: [[f32; 2]; 4], color: Rgba) {
+        let triangles = [0, 1, 2, 0, 2, 3].map(|i| FillVertex {
+            pos: corners[i],
+            color,
+        });
+        self.fills.extend(triangles);
+    }
+
+    pub(crate) fn fill_path(&mut self, path: &Path, rule: FillRule, color: Rgba) {
+        let mut mesh: VertexBuffers<FillVertex, u16> = VertexBuffers::new();
+        let mut to_mesh = BuffersBuilder::new(&mut mesh, |v: tessellation::FillVertex| {
+            let pos = v.position().to_array();
+            FillVertex { pos, color }
+        });
+        let options = FillOptions::default().with_fill_rule(rule);
+        // Outlines beyond what 16-bit indices can address are drawn in part.
+        let _ = FillTessellator::new().tessellate_path(path, &options, &mut to_mesh);
+        let corners = mesh.indices.iter().map(|&i| mesh.vertices[usize::from(i)]);
+        self.fills.extend(corners);
+    }
+
+    /// Filled characters, one every `advance`. `place` gets how far a point is along the text and
+    /// how far down in the character cell, from 0 to 1.
+    pub(crate) fn text(
+        &mut self,
+        text: &str,
+        font: &str,
+        advance: f32,
+        color: Rgba,
+        place: impl Fn(f32, f32) -> [f32; 2],
+    ) {
+        let mut start = 0.0;
+        for_each_glyph(font, text, |triangles| {
+            self.fills
+                .extend(triangles.iter().map(|&[u, v]| FillVertex {
+                    pos: place(u * advance + start, v),
+                    color,
+                }));
+            start += advance;
+        });
+    }
+}
+
+/// How a scene is placed on a canvas.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    /// Pixels.
+    pub size: (f32, f32),
+    pub pan: (f32, f32),
+    pub zoom: f32,
+    /// Pitch of the grid, if it is shown.
+    pub grid: Option<(f32, f32)>,
+    pub palette: CanvasPalette,
 }

@@ -1,100 +1,76 @@
 <!--
 	Caret and selection of the text being edited in place. The characters are those of the canvas,
-	so that they look the same as when the text is not being edited; the field on top is transparent
+	so that they look the same as when the text is not being edited: the field on top is transparent
 	and only has to keep the same cells.
 -->
 <script lang="ts">
-	import { focusAndSelect } from '../lib/focus';
-	import { monoAdvance } from '../lib/textEdit';
 	import { untrack } from 'svelte';
+	import { getAppSession } from '../app/appContext';
+	import type { Engine } from '../app/engine.svelte';
+	import { focusAndSelect } from '../lib/focus';
+	import { pixelRatio } from './coords';
+	import { monoAdvance, textBox, type TextEdit } from './textEdit';
 
-	let {
-		text,
-		x,
-		y,
-		cellHeight,
-		cellWidth,
-		angle,
-		mirrored,
-		onType,
-		onCommit,
-		onCancel
-	}: {
-		text: string;
-		x: number;
-		y: number;
-		cellHeight: number;
-		cellWidth: number;
-		/** Degrees, counterclockwise. */
-		angle: number;
-		mirrored: boolean;
-		/** Returns whether the canvas draws the text. */
-		onType: (value: string) => boolean;
-		onCommit: (value: string) => void;
-		onCancel: () => void;
-	} = $props();
+	let { engine, edit }: { engine: Engine; edit: TextEdit & { pane: number } } = $props();
 
-	let value = $state(untrack(() => text));
-	let drawn = $state(true);
-	let advance = $state(0.6);
+	const app = getAppSession();
+	let value = $state(untrack(() => edit.text));
+	let advance = $state(0);
 	let closed = false;
 
+	const box = $derived.by(() => {
+		const { pane_zoom, pane_pan_x, pane_pan_y } = engine.status;
+		const { pane } = edit;
+		const view = { zoom: pane_zoom[pane], panX: pane_pan_x[pane], panY: pane_pan_y[pane] };
+		return textBox(edit, view, pixelRatio());
+	});
+
 	function attach(node: HTMLInputElement) {
-		untrack(() => {
-			advance = monoAdvance(getComputedStyle(node).fontFamily);
-			drawn = onType(value);
-		});
+		advance = monoAdvance(getComputedStyle(node).fontFamily);
 		focusAndSelect(node);
 	}
 
-	function commit() {
+	function close(command: 'commit' | 'cancel') {
+		// The field also loses the focus when it is removed.
 		if (closed) return;
 		closed = true;
-		onCommit(value);
+		app.ui.textEdit = null;
+		engine.mutate((wasm) => {
+			if (command === 'commit') wasm.commit_text_edit(value);
+			else wasm.cancel_text_edit();
+		});
 	}
 
-	function cancel() {
-		if (closed) return;
-		closed = true;
-		onCancel();
+	function onkeydown(e: KeyboardEvent) {
+		e.stopPropagation();
+		if (e.key !== 'Enter' && e.key !== 'Escape') return;
+		e.preventDefault();
+		if (e.key === 'Escape') close('cancel');
+		// The Enter that opened the editor may still be held down.
+		else if (!e.repeat) close('commit');
 	}
-
-	const letterSpacing = $derived(cellWidth - cellHeight * advance);
-	const width = $derived(([...value].length + 1) * cellWidth);
-	const transform = $derived(`rotate(${-angle}deg) scaleX(${mirrored ? -1 : 1})`);
 </script>
 
 <input
 	{@attach attach}
 	bind:value
-	class={['scene-text', drawn && 'drawn']}
-	aria-label="Edit text"
+	aria-label={app.t.editText}
 	spellcheck="false"
 	autocomplete="off"
-	style:left="{x}px"
-	style:top="{y}px"
-	style:width="{width}px"
-	style:height="{cellHeight}px"
-	style:font-size="{cellHeight}px"
-	style:letter-spacing="{letterSpacing}px"
-	style:transform
-	oninput={() => (drawn = onType(value))}
-	onkeydown={(e) => {
-		e.stopPropagation();
-		if (e.key === 'Enter') {
-			e.preventDefault();
-			// The Enter that opened the editor may still be held down.
-			if (!e.repeat) commit();
-		} else if (e.key === 'Escape') {
-			e.preventDefault();
-			cancel();
-		}
-	}}
-	onblur={commit}
+	style:left="{box.x}px"
+	style:top="{box.y}px"
+	style:width="{([...value].length + 1) * box.cellWidth}px"
+	style:height="{box.cellHeight}px"
+	style:font-size="{box.cellHeight}px"
+	style:letter-spacing="{box.cellWidth - box.cellHeight * advance}px"
+	style:transform={box.transform}
+	oninput={() => engine.draw((wasm) => wasm.set_typed_text(value))}
+	{onkeydown}
+	onblur={() => close('commit')}
 />
 
 <style>
-	.scene-text {
+	input {
 		position: absolute;
 		z-index: var(--z-flyout);
 		box-sizing: border-box;
@@ -105,7 +81,7 @@
 		outline: 1px dashed var(--accent);
 		outline-offset: 2px;
 		background: transparent;
-		color: var(--fg);
+		color: transparent;
 		font-family: var(--mono);
 		font-variant-ligatures: none;
 		text-rendering: geometricPrecision;
@@ -113,13 +89,8 @@
 		transform-origin: 0 0;
 		caret-color: var(--accent);
 	}
-	.drawn {
-		color: transparent;
-	}
-	.scene-text::selection {
+	input::selection {
 		background: color-mix(in srgb, var(--accent) 35%, transparent);
-	}
-	.drawn::selection {
 		color: transparent;
 	}
 </style>

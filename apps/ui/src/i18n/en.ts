@@ -55,8 +55,6 @@ export const en = {
 	statusGrid: 'grid',
 	statusOff: 'off',
 	hideComponentOrigin: 'Hide component origin',
-	defaultLineWidth: 'Default line thickness',
-	defaultFill: 'Default shape fill',
 	fit: 'Fit to window',
 	dualSheet: 'Dual sheet',
 	sheets: 'Sheets',
@@ -248,6 +246,7 @@ export const en = {
 	unresolvedComponentTimes: '×{n}',
 	close: 'Close',
 	textPrompt: 'Text',
+	editText: 'Edit text',
 	cancel: 'Cancel',
 	ok: 'OK',
 	updateTo: 'update to {version}',
@@ -292,15 +291,14 @@ export const en = {
 	proActiveBody: 'Premium features are enabled on this device.',
 	proDeactivate: 'Deactivate',
 	proLoadFailed: 'Could not load FidoRust Pro. Drawing still works without premium features.',
-	proLoading: 'Loading FidoRust Pro…',
 	circuitMode: 'Circuit',
 	circuitModeLocked: 'Circuit mode (FidoRust Pro)',
 	autoroute: 'Autoroute…',
 	autorouteTitle: 'Autoroute',
 	autorouteWidth: 'Track width',
 	autorouteClearance: 'Clearance',
-	autorouteJumpers: 'Vias',
-	autorouteJumpersHint: 'If this side is blocked, drill a via and continue on the other face.',
+	autorouteVias: 'Vias',
+	autorouteViasHint: 'If this side is blocked, drill a via and continue on the other face.',
 	autorouteDiagonal: '45° corners',
 	autorouteDiagonalHint: 'If off, tracks bend only at 90°.',
 	autorouteReplace: 'Clear existing tracks',
@@ -318,10 +316,7 @@ export const en = {
 	autoroutePadless: 'Connected pins with no matching pad: {names}',
 	autorouteAmbiguous: 'Names used by more than one component: {names}',
 	autorouteAnonymous: 'Pads that belong to no named component: {count}',
-	autorouteResult: '{routed} tracks drawn ({jumpers} vias). {failed} left unrouted.',
-	autoroutePartial:
-		'Routed {routed} tracks ({jumpers} vias), but {failed} connections found no path.',
-	autorouteNothing: 'Nothing to route.'
+	autoroutePartial: 'Routed {routed} tracks ({vias} vias), but {failed} connections found no path.'
 };
 
 export type Dict = typeof en;

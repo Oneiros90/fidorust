@@ -4,39 +4,28 @@ uniform vec4 u_rect;
 uniform vec2 u_res;
 uniform vec3 u_color;
 out vec4 frag;
+
+const int BORDER = 2;
+const float DASH = 6.0;
+const float GAP = 4.0;
+
 void main() {
-    // Integer canvas pixel (top-left origin), 2 px border.
-    ivec2 ip = ivec2(floor(vec2(gl_FragCoord.x, u_res.y - gl_FragCoord.y)));
-    int x0 = int(round(min(u_rect.x, u_rect.z)));
-    int y0 = int(round(min(u_rect.y, u_rect.w)));
-    int x1 = int(round(max(u_rect.x, u_rect.z)));
-    int y1 = int(round(max(u_rect.y, u_rect.w)));
-    if (x0 == x1 && y0 == y1) discard;
+    // Whole canvas pixels, from the top left corner.
+    ivec2 px = ivec2(floor(vec2(gl_FragCoord.x, u_res.y - gl_FragCoord.y)));
+    ivec2 lo = ivec2(round(min(u_rect.xy, u_rect.zw)));
+    ivec2 hi = ivec2(round(max(u_rect.xy, u_rect.zw)));
+    if (lo == hi) discard;
+    if (any(lessThan(px, lo)) || any(greaterThan(px, hi))) discard;
 
-    const int border = 2;
-    bool in_x = ip.x >= x0 && ip.x <= x1;
-    bool in_y = ip.y >= y0 && ip.y <= y1;
-    bool on_left = ip.x >= x0 && ip.x < x0 + border && in_y;
-    bool on_right = ip.x <= x1 && ip.x > x1 - border && in_y;
-    bool on_top = ip.y >= y0 && ip.y < y0 + border && in_x;
-    bool on_bottom = ip.y <= y1 && ip.y > y1 - border && in_x;
-    if (!(on_left || on_right || on_top || on_bottom)) discard;
+    bool top = px.y < lo.y + BORDER;
+    bool bottom = px.y > hi.y - BORDER;
+    bool side = px.x < lo.x + BORDER || px.x > hi.x - BORDER;
+    if (!(top || bottom || side)) discard;
 
-    // Each edge dashes from the top-left anchor: top/bottom left→right, left/right top→down.
-    float t;
-    if (on_top) {
-        t = float(ip.x - x0);
-    } else if (on_left) {
-        t = float(ip.y - y0);
-    } else if (on_right) {
-        t = float(ip.y - y0);
-    } else {
-        t = float(ip.x - x0);
-    }
-
-    const float dash = 6.0;
-    const float gap = 4.0;
-    if (mod(t, dash + gap) >= dash) discard;
+    // Dashes are counted from the top left corner; where two edges meet, the top one wins, then
+    // the sides.
+    int along = top || !side ? px.x - lo.x : px.y - lo.y;
+    if (mod(float(along), DASH + GAP) >= DASH) discard;
 
     frag = vec4(u_color, 1.0);
 }

@@ -1,121 +1,90 @@
-//! Canvas colours used by tessellation and the WebGL renderer.
+//! Colours of the canvas.
 
-use fidorust_core::CanvasTheme;
+use fidorust_core::{CanvasPalette, CanvasTheme};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rgb(pub [f32; 3]);
+/// Components from 0 to 1.
+pub type Rgba = [f32; 4];
+type Rgb = [f32; 3];
 
-impl Rgb {
-    pub const SELECTION: Self = Self([0.85, 0.42, 0.22]);
-    pub const PREVIEW_LIGHT: Self = Self([0.72, 0.42, 0.22]);
-    pub const PREVIEW_DARK: Self = Self([0.85, 0.55, 0.32]);
-    /// UI `--accent` light `#b56a3c`.
-    pub const ACCENT_LIGHT: Self = Self([181.0 / 255.0, 106.0 / 255.0, 60.0 / 255.0]);
-    /// UI `--accent` dark `#d4a07a`.
-    pub const ACCENT_DARK: Self = Self([212.0 / 255.0, 160.0 / 255.0, 122.0 / 255.0]);
-    /// UI `--accent` white `#3b8eea`.
-    pub const ACCENT_WHITE: Self = Self([59.0 / 255.0, 142.0 / 255.0, 234.0 / 255.0]);
-    pub const PREVIEW_WHITE: Self = Self([90.0 / 255.0, 163.0 / 255.0, 235.0 / 255.0]);
-    pub const SELECTION_WHITE: Self = Self([59.0 / 255.0, 142.0 / 255.0, 234.0 / 255.0]);
-    /// Dashed line between a label and what it names; readable on every canvas.
-    pub const LABEL_LINE: Self = Self([0.90, 0.13, 0.13]);
-    /// How much white to mix into a hovered primitive's layer colour (`0` = none, `1` = white).
-    pub const HOVER_LIGHTEN: f32 = 0.15;
+/// Dashed line between a label and what it names; readable on every canvas.
+pub(crate) const LABEL_LINE: Rgba = [0.90, 0.13, 0.13, 1.0];
 
-    pub fn from_rgba_u8(c: [u8; 4]) -> [f32; 4] {
-        [
-            c[0] as f32 / 255.0,
-            c[1] as f32 / 255.0,
-            c[2] as f32 / 255.0,
-            c[3] as f32 / 255.0,
-        ]
-    }
+/// How much white is mixed into the colour of what is under the pointer.
+const HOVER_WHITE: f32 = 0.15;
 
-    /// Mix `amount` of white into RGB (alpha unchanged).
-    pub fn mix_white(rgba: [f32; 4], amount: f32) -> [f32; 4] {
-        let t = amount.clamp(0.0, 1.0);
-        [
-            rgba[0] + (1.0 - rgba[0]) * t,
-            rgba[1] + (1.0 - rgba[1]) * t,
-            rgba[2] + (1.0 - rgba[2]) * t,
-            rgba[3],
-        ]
-    }
+const ORANGE: Rgb = [0.85, 0.42, 0.22];
+/// `#3b8eea`
+const BLUE: Rgb = [59.0 / 255.0, 142.0 / 255.0, 234.0 / 255.0];
 
-    pub fn rgba(self, a: f32) -> [f32; 4] {
-        [self.0[0], self.0[1], self.0[2], a]
-    }
-
-    pub fn to_svg(self) -> String {
-        css_color(self.0[0], self.0[1], self.0[2], 1.0)
-    }
-
-    pub fn preview(theme: CanvasTheme) -> Self {
-        match theme {
-            CanvasTheme::Dark => Self::PREVIEW_DARK,
-            CanvasTheme::White => Self::PREVIEW_WHITE,
-            CanvasTheme::Light => Self::PREVIEW_LIGHT,
-        }
-    }
-
-    pub fn accent(theme: CanvasTheme) -> Self {
-        match theme {
-            CanvasTheme::Dark => Self::ACCENT_DARK,
-            CanvasTheme::White => Self::ACCENT_WHITE,
-            CanvasTheme::Light => Self::ACCENT_LIGHT,
-        }
-    }
-
-    pub fn selection(theme: CanvasTheme) -> Self {
-        match theme {
-            CanvasTheme::White => Self::SELECTION_WHITE,
-            _ => Self::SELECTION,
-        }
-    }
-}
-
-pub fn css_color(r: f32, g: f32, b: f32, a: f32) -> String {
-    let ru = (r * 255.0).round().clamp(0.0, 255.0) as u8;
-    let gu = (g * 255.0).round().clamp(0.0, 255.0) as u8;
-    let bu = (b * 255.0).round().clamp(0.0, 255.0) as u8;
-    if a >= 0.999 {
-        format!("rgb({ru},{gu},{bu})")
-    } else {
-        let a = (a * 1000.0).round() / 1000.0;
-        format!("rgba({ru},{gu},{bu},{a})")
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct Theme {
-    pub bg: [f32; 3],
-    pub grid: [f32; 3],
-    pub selection: [f32; 3],
+    pub canvas: CanvasPalette,
+    /// What is being drawn, and the selection rectangle.
+    pub preview: Rgb,
+    /// Rulers. The same as `--accent` in the UI.
+    pub accent: Rgb,
 }
 
 impl Theme {
-    pub const LIGHT: Self = Self {
-        bg: [0.97, 0.95, 0.92],
-        grid: [0.78, 0.72, 0.66],
-        selection: Rgb::SELECTION.0,
+    const LIGHT: Self = Self {
+        canvas: CanvasPalette {
+            bg: [0.97, 0.95, 0.92],
+            grid: [0.78, 0.72, 0.66],
+            selection: ORANGE,
+        },
+        preview: [0.72, 0.42, 0.22],
+        // #b56a3c
+        accent: [181.0 / 255.0, 106.0 / 255.0, 60.0 / 255.0],
     };
-    pub const DARK: Self = Self {
-        bg: [0.10, 0.09, 0.08],
-        grid: [0.32, 0.26, 0.22],
-        selection: Rgb::SELECTION.0,
+    const DARK: Self = Self {
+        canvas: CanvasPalette {
+            bg: [0.10, 0.09, 0.08],
+            grid: [0.32, 0.26, 0.22],
+            selection: ORANGE,
+        },
+        preview: [0.85, 0.55, 0.32],
+        // #d4a07a
+        accent: [212.0 / 255.0, 160.0 / 255.0, 122.0 / 255.0],
     };
-    pub const WHITE: Self = Self {
-        bg: [1.0, 1.0, 1.0],
-        grid: [0.80, 0.80, 0.80],
-        selection: Rgb::SELECTION_WHITE.0,
+    const WHITE: Self = Self {
+        canvas: CanvasPalette {
+            bg: [1.0, 1.0, 1.0],
+            grid: [0.80, 0.80, 0.80],
+            selection: BLUE,
+        },
+        preview: [90.0 / 255.0, 163.0 / 255.0, 235.0 / 255.0],
+        accent: BLUE,
     };
 
-    pub fn from_canvas(theme: CanvasTheme) -> Self {
+    pub const fn of(theme: CanvasTheme) -> &'static Self {
         match theme {
-            CanvasTheme::Dark => Self::DARK,
-            CanvasTheme::White => Self::WHITE,
-            CanvasTheme::Light => Self::LIGHT,
+            CanvasTheme::Light => &Self::LIGHT,
+            CanvasTheme::Dark => &Self::DARK,
+            CanvasTheme::White => &Self::WHITE,
         }
+    }
+}
+
+pub fn opaque([r, g, b]: Rgb) -> Rgba {
+    [r, g, b, 1.0]
+}
+
+pub fn from_u8(color: [u8; 4]) -> Rgba {
+    color.map(|v| f32::from(v) / 255.0)
+}
+
+/// Colour of something under the pointer.
+pub fn hovered([r, g, b, a]: Rgba) -> Rgba {
+    let [r, g, b] = [r, g, b].map(|v| v + (1.0 - v) * HOVER_WHITE);
+    [r, g, b, a]
+}
+
+pub fn css_color([r, g, b, a]: Rgba) -> String {
+    let [r, g, b] = [r, g, b].map(|v| (v * 255.0).round() as u8);
+    if a >= 0.999 {
+        format!("rgb({r},{g},{b})")
+    } else {
+        format!("rgba({r},{g},{b},{})", (a * 1000.0).round() / 1000.0)
     }
 }
 
@@ -124,13 +93,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn white_canvas_is_pure_white() {
-        assert_eq!(Theme::WHITE.bg, [1.0, 1.0, 1.0]);
-        assert_eq!(Theme::from_canvas(CanvasTheme::White), Theme::WHITE);
-        assert_eq!(Rgb::selection(CanvasTheme::White), Rgb::SELECTION_WHITE);
-        assert_eq!(Rgb::accent(CanvasTheme::White), Rgb::ACCENT_WHITE);
-        const {
-            assert!(Rgb::SELECTION_WHITE.0[2] > Rgb::SELECTION_WHITE.0[1]);
-        }
+    fn css_colors_have_an_alpha_only_when_it_matters() {
+        assert_eq!(css_color(from_u8([0, 128, 255, 255])), "rgb(0,128,255)");
+        assert_eq!(css_color(from_u8([1, 2, 3, 128])), "rgba(1,2,3,0.502)");
+        assert_eq!(css_color([-1.0, 2.0, 0.5, 0.0]), "rgba(0,255,128,0)");
+    }
+
+    #[test]
+    fn hovering_lightens_without_touching_the_alpha() {
+        assert_eq!(hovered([1.0, 0.0, 0.5, 0.25]), [1.0, 0.15, 0.575, 0.25]);
+    }
+
+    #[test]
+    fn the_white_canvas_is_white() {
+        assert_eq!(Theme::of(CanvasTheme::White).canvas.bg, [1.0; 3]);
     }
 }

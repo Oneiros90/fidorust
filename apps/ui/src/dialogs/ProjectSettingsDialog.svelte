@@ -1,362 +1,138 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import type { DrawingDefaultsValues } from '../app/appSession.svelte';
-	import type { PrimitiveDefaults } from '../app/engineTypes';
-	import { TOOL_DEFAULT_SECTIONS, type ProjectSettingsSection } from '../app/projectSettings';
-	import type { Dict } from '../i18n';
+	import { getAppSession } from '../app/appContext';
+	import { DEFAULT_FONT } from '../app/engineTypes';
+	import { TOOL_LABELS, TOOLS_WITH_DEFAULTS, type SettingsSection } from '../app/tools';
 	import { clampInt } from '../lib/num';
-	import Modal from './Modal.svelte';
+	import { STYLE_BOLD, STYLE_ITALIC, STYLE_MIRRORED, STYLE_UNDERLINE } from '../lib/textStyle';
+	import CheckField from './CheckField.svelte';
+	import NumberField from './NumberField.svelte';
+	import SettingsDialog from './SettingsDialog.svelte';
 
-	const STYLE_BOLD = 1;
-	const STYLE_ITALIC = 2;
-	const STYLE_MIRRORED = 4;
-	const STYLE_UNDERLINE = 8;
+	let { section: firstSection }: { section: SettingsSection } = $props();
 
-	let {
-		t,
-		values,
-		initialSection = 'general',
-		onApply,
-		onCancel
-	}: {
-		t: Dict;
-		values: DrawingDefaultsValues;
-		initialSection?: ProjectSettingsSection;
-		onApply: (values: DrawingDefaultsValues) => void;
-		onCancel: () => void;
-	} = $props();
+	const app = getAppSession();
+	let section = $state(untrack(() => firstSection));
 
-	let section = $state<ProjectSettingsSection>(
-		untrack(() =>
-			initialSection === 'general' || TOOL_DEFAULT_SECTIONS.some((s) => s.id === initialSection)
-				? initialSection
-				: 'general'
-		)
-	);
-	function cloneDefaults(d: PrimitiveDefaults): PrimitiveDefaults {
-		return {
-			line_stroke_hundredths: d.line_stroke_hundredths,
-			bezier_stroke_hundredths: d.bezier_stroke_hundredths,
-			rect: { ...d.rect },
-			board: { ...d.board },
-			ellipse: { ...d.ellipse },
-			poly: { ...d.poly },
-			text: { ...d.text },
-			track_width: d.track_width,
-			pad: { ...d.pad }
-		};
-	}
+	const { hide_component_origin, defaults } = app.status;
+	let hideOrigin = $state(hide_component_origin);
+	const text = $state({ ...defaults.text });
+	const pad = $state({ ...defaults.pad });
+	let trackWidth = $state(defaults.track_width);
+	/** LU. */
+	const strokes = $state({
+		line: defaults.line_stroke_hundredths / 100,
+		bezier: defaults.bezier_stroke_hundredths / 100,
+		rect: defaults.rect.stroke_hundredths / 100,
+		ellipse: defaults.ellipse.stroke_hundredths / 100,
+		poly: defaults.poly.stroke_hundredths / 100,
+		'pcb-board': defaults.board.stroke_hundredths / 100
+	});
+	const filled = $state({
+		rect: defaults.rect.filled,
+		ellipse: defaults.ellipse.filled,
+		poly: defaults.poly.filled,
+		'pcb-board': defaults.board.filled
+	});
 
-	let hideComponentOrigin = $state(untrack(() => values.hideComponentOrigin));
-	let defaults = $state<PrimitiveDefaults>(untrack(() => cloneDefaults(values.defaults)));
-	let lineStrokeLu = $state(untrack(() => values.defaults.line_stroke_hundredths / 100));
-	let bezierStrokeLu = $state(untrack(() => values.defaults.bezier_stroke_hundredths / 100));
-	let rectStrokeLu = $state(untrack(() => values.defaults.rect.stroke_hundredths / 100));
-	let boardStrokeLu = $state(untrack(() => values.defaults.board.stroke_hundredths / 100));
-	let ellipseStrokeLu = $state(untrack(() => values.defaults.ellipse.stroke_hundredths / 100));
-	let polyStrokeLu = $state(untrack(() => values.defaults.poly.stroke_hundredths / 100));
+	type Shape = keyof typeof filled;
+	const isShape = (id: string): id is Shape => id in filled;
 
-	function clampStrokeLu(lu: number): number {
-		return clampInt(lu * 100, 1, 2000);
-	}
+	const sections = $derived([
+		{ id: 'general' as SettingsSection, label: app.t.sectionGeneral },
+		...TOOLS_WITH_DEFAULTS.map((id, i) => ({
+			id,
+			label: app.t[TOOL_LABELS[id]],
+			heading: i === 0 ? app.t.sectionDefaults : undefined
+		}))
+	]);
 
-	function styleBit(mask: number): boolean {
-		return (defaults.text.style & mask) !== 0;
-	}
-
-	function setStyleBit(mask: number, on: boolean) {
-		defaults.text.style = on ? defaults.text.style | mask : defaults.text.style & ~mask;
-	}
+	const textStyles = $derived([
+		{ bit: STYLE_BOLD, label: app.t.propBold },
+		{ bit: STYLE_ITALIC, label: app.t.propItalic },
+		{ bit: STYLE_MIRRORED, label: app.t.propMirrored },
+		{ bit: STYLE_UNDERLINE, label: app.t.propUnderlined }
+	]);
 
 	function apply() {
-		onApply({
-			hideComponentOrigin,
+		const size = (value: number, min = 1) => clampInt(value, min, 100);
+		const stroke = (id: keyof typeof strokes) => clampInt(strokes[id] * 100, 1, 2000);
+		const shape = (id: Shape) => ({ stroke_hundredths: stroke(id), filled: filled[id] });
+		app.sheets.applyDrawingDefaults({
+			hide_component_origin: hideOrigin,
 			defaults: {
-				...defaults,
-				line_stroke_hundredths: clampStrokeLu(lineStrokeLu),
-				bezier_stroke_hundredths: clampStrokeLu(bezierStrokeLu),
-				rect: {
-					...defaults.rect,
-					stroke_hundredths: clampStrokeLu(rectStrokeLu)
-				},
-				board: {
-					...defaults.board,
-					stroke_hundredths: clampStrokeLu(boardStrokeLu)
-				},
-				ellipse: {
-					...defaults.ellipse,
-					stroke_hundredths: clampStrokeLu(ellipseStrokeLu)
-				},
-				poly: {
-					...defaults.poly,
-					stroke_hundredths: clampStrokeLu(polyStrokeLu)
-				},
+				line_stroke_hundredths: stroke('line'),
+				bezier_stroke_hundredths: stroke('bezier'),
+				rect: shape('rect'),
+				ellipse: shape('ellipse'),
+				poly: shape('poly'),
+				board: shape('pcb-board'),
 				text: {
-					...defaults.text,
-					sy: clampInt(defaults.text.sy, 1, 100),
-					sx: clampInt(defaults.text.sx, 1, 100),
-					font: defaults.text.font.trim() || 'Courier Prime'
+					style: text.style,
+					sy: size(text.sy),
+					sx: size(text.sx),
+					font: text.font.trim() || DEFAULT_FONT
 				},
-				track_width: clampInt(defaults.track_width, 1, 100),
-				pad: {
-					...defaults.pad,
-					dx: clampInt(defaults.pad.dx, 1, 100),
-					dy: clampInt(defaults.pad.dy, 1, 100),
-					hole: clampInt(defaults.pad.hole, 0, 100)
-				}
+				track_width: size(trackWidth),
+				pad: { style: pad.style, dx: size(pad.dx), dy: size(pad.dy), hole: size(pad.hole, 0) }
 			}
 		});
 	}
 </script>
 
-<Modal
-	title={t.projectSettings}
-	titleId="project-settings-title"
-	maxWidth="720px"
-	maxHeight="520px"
-	overflow="hidden"
-	onClose={onCancel}
-	onSubmit={apply}
->
-	<div class="settings">
-		<nav class="toc" aria-label={t.projectSettings}>
-			<button
-				type="button"
-				class={['toc-item', { active: section === 'general' }]}
-				aria-current={section === 'general' ? 'true' : undefined}
-				onclick={() => (section = 'general')}
-			>
-				{t.sectionGeneral}
-			</button>
-			<div class="toc-header">{t.sectionDefaults}</div>
-			{#each TOOL_DEFAULT_SECTIONS as s (s.id)}
-				<button
-					type="button"
-					class={['toc-item', { active: section === s.id }]}
-					aria-current={section === s.id ? 'true' : undefined}
-					onclick={() => (section = s.id)}
-				>
-					{t[s.label]}
-				</button>
-			{/each}
-		</nav>
-		<div class="pane">
-			{#if section === 'general'}
-				<h3>{t.sectionGeneral}</h3>
-				<label class="chk">
-					<input type="checkbox" bind:checked={hideComponentOrigin} />
-					{t.hideComponentOrigin}
-				</label>
-			{:else if section === 'line'}
-				<h3>{t.line}</h3>
-				<label>
-					{t.propThickness}
-					<input type="number" min="0.01" max="20" step="0.05" bind:value={lineStrokeLu} />
-				</label>
-			{:else if section === 'bezier'}
-				<h3>{t.bezier}</h3>
-				<label>
-					{t.propThickness}
-					<input type="number" min="0.01" max="20" step="0.05" bind:value={bezierStrokeLu} />
-				</label>
-			{:else if section === 'rect'}
-				<h3>{t.rect}</h3>
-				<label>
-					{t.propThickness}
-					<input type="number" min="0.01" max="20" step="0.05" bind:value={rectStrokeLu} />
-				</label>
-				<label class="chk">
-					<input type="checkbox" bind:checked={defaults.rect.filled} />
-					{t.propFilled}
-				</label>
-			{:else if section === 'ellipse'}
-				<h3>{t.ellipse}</h3>
-				<label>
-					{t.propThickness}
-					<input type="number" min="0.01" max="20" step="0.05" bind:value={ellipseStrokeLu} />
-				</label>
-				<label class="chk">
-					<input type="checkbox" bind:checked={defaults.ellipse.filled} />
-					{t.propFilled}
-				</label>
-			{:else if section === 'poly'}
-				<h3>{t.poly}</h3>
-				<label>
-					{t.propThickness}
-					<input type="number" min="0.01" max="20" step="0.05" bind:value={polyStrokeLu} />
-				</label>
-				<label class="chk">
-					<input type="checkbox" bind:checked={defaults.poly.filled} />
-					{t.propFilled}
-				</label>
-			{:else if section === 'text'}
-				<h3>{t.text}</h3>
-				<label>
-					{t.propFontHeight}
-					<input type="number" min="1" max="100" step="1" bind:value={defaults.text.sy} />
-				</label>
-				<label>
-					{t.propFontWidth}
-					<input type="number" min="1" max="100" step="1" bind:value={defaults.text.sx} />
-				</label>
-				<label>
-					{t.propFontFace}
-					<input type="text" bind:value={defaults.text.font} />
-				</label>
-				<label class="chk">
-					<input
-						type="checkbox"
-						checked={styleBit(STYLE_BOLD)}
-						onchange={(e) => setStyleBit(STYLE_BOLD, e.currentTarget.checked)}
-					/>
-					{t.propBold}
-				</label>
-				<label class="chk">
-					<input
-						type="checkbox"
-						checked={styleBit(STYLE_ITALIC)}
-						onchange={(e) => setStyleBit(STYLE_ITALIC, e.currentTarget.checked)}
-					/>
-					{t.propItalic}
-				</label>
-				<label class="chk">
-					<input
-						type="checkbox"
-						checked={styleBit(STYLE_MIRRORED)}
-						onchange={(e) => setStyleBit(STYLE_MIRRORED, e.currentTarget.checked)}
-					/>
-					{t.propMirrored}
-				</label>
-				<label class="chk">
-					<input
-						type="checkbox"
-						checked={styleBit(STYLE_UNDERLINE)}
-						onchange={(e) => setStyleBit(STYLE_UNDERLINE, e.currentTarget.checked)}
-					/>
-					{t.propUnderlined}
-				</label>
-			{:else if section === 'pcb-board'}
-				<h3>{t.pcbBoard}</h3>
-				<label>
-					{t.propThickness}
-					<input type="number" min="0.01" max="20" step="0.05" bind:value={boardStrokeLu} />
-				</label>
-				<label class="chk">
-					<input type="checkbox" bind:checked={defaults.board.filled} />
-					{t.propFilled}
-				</label>
-			{:else if section === 'pcb-track'}
-				<h3>{t.pcbTrack}</h3>
-				<label>
-					{t.propThickness}
-					<input type="number" min="1" max="100" step="1" bind:value={defaults.track_width} />
-				</label>
-			{:else}
-				<h3>{t.pcbPad}</h3>
-				<label>
-					{t.propSizeX}
-					<input type="number" min="1" max="100" step="1" bind:value={defaults.pad.dx} />
-				</label>
-				<label>
-					{t.propSizeY}
-					<input type="number" min="1" max="100" step="1" bind:value={defaults.pad.dy} />
-				</label>
-				<label>
-					{t.propIntDiam}
-					<input type="number" min="0" max="100" step="1" bind:value={defaults.pad.hole} />
-				</label>
-				<label>
-					{t.propPadStyle}
-					<select bind:value={defaults.pad.style}>
-						<option value="Oval">{t.padRound}</option>
-						<option value="Rectangular">{t.padSquare}</option>
-						<option value="RoundedRect">{t.padSquareRounded}</option>
-					</select>
-				</label>
-			{/if}
-		</div>
-	</div>
-	<div class="dialog-actions">
-		<button type="button" class="primary" onclick={apply}>{t.ok}</button>
-		<button type="button" onclick={onCancel}>{t.cancel}</button>
-	</div>
-</Modal>
+<SettingsDialog title={app.t.projectSettings} {sections} bind:section onApply={apply}>
+	{#if section === 'general'}
+		<CheckField label={app.t.hideComponentOrigin} bind:checked={hideOrigin} />
+	{:else if section === 'text'}
+		<NumberField label={app.t.propFontHeight} min={1} max={100} bind:value={text.sy} />
+		<NumberField label={app.t.propFontWidth} min={1} max={100} bind:value={text.sx} />
+		<label>
+			{app.t.propFontFace}
+			<input type="text" bind:value={text.font} />
+		</label>
+		{#each textStyles as { bit, label } (bit)}
+			<CheckField
+				{label}
+				bind:checked={
+					() => (text.style & bit) !== 0,
+					(on) => (text.style = on ? text.style | bit : text.style & ~bit)
+				}
+			/>
+		{/each}
+	{:else if section === 'pcb-track'}
+		<NumberField label={app.t.propThickness} min={1} max={100} bind:value={trackWidth} />
+	{:else if section === 'pcb-pad'}
+		<NumberField label={app.t.propSizeX} min={1} max={100} bind:value={pad.dx} />
+		<NumberField label={app.t.propSizeY} min={1} max={100} bind:value={pad.dy} />
+		<NumberField label={app.t.propIntDiam} min={0} max={100} bind:value={pad.hole} />
+		<label>
+			{app.t.propPadStyle}
+			<select bind:value={pad.style}>
+				<option value="Oval">{app.t.padRound}</option>
+				<option value="Rectangular">{app.t.padSquare}</option>
+				<option value="RoundedRect">{app.t.padSquareRounded}</option>
+			</select>
+		</label>
+	{:else}
+		<NumberField
+			label={app.t.propThickness}
+			min={0.01}
+			max={20}
+			step={0.05}
+			bind:value={strokes[section]}
+		/>
+		{#if isShape(section)}
+			<CheckField label={app.t.propFilled} bind:checked={filled[section]} />
+		{/if}
+	{/if}
+</SettingsDialog>
 
 <style>
-	.settings {
-		display: grid;
-		grid-template-columns: 168px 1fr;
-		min-height: 280px;
-		max-height: 360px;
-		border: 1px solid var(--border);
-		border-radius: 8px;
-		overflow: hidden;
-		margin-bottom: 16px;
-	}
-	.toc {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		padding: 8px 6px;
-		background: var(--bg-panel);
-		border-right: 1px solid var(--border);
-		overflow: auto;
-	}
-	.toc-header {
-		margin: 8px 10px 2px;
-		font-size: 11px;
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: var(--fg-muted);
-	}
-	.toc-item {
-		text-align: left;
-		padding: 7px 10px;
-		border: 0;
-		border-radius: 4px;
-		background: transparent;
-		color: var(--fg);
-		font: inherit;
-		font-size: 13px;
-		cursor: pointer;
-	}
-	.toc-item:hover {
-		background: color-mix(in srgb, var(--fg) 8%, transparent);
-	}
-	.toc-item.active {
-		background: color-mix(in srgb, var(--accent) 18%, transparent);
-		color: var(--accent);
-		font-weight: 600;
-	}
-	.pane {
-		padding: 16px 20px;
-		overflow: auto;
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-	}
-	.pane h3 {
-		margin: 0 0 4px;
-		font-size: 14px;
-		font-weight: 600;
-	}
 	label {
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
 		font-size: 13px;
 		max-width: 280px;
-	}
-	.chk {
-		flex-direction: row;
-		align-items: center;
-		gap: 8px;
-		max-width: none;
-	}
-	input[type='number'],
-	input[type='text'],
-	select {
-		width: 100%;
 	}
 </style>

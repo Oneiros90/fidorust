@@ -1,5 +1,6 @@
 //! Ephemeral canvas presentation. Not saved, not undoable, not part of the `.fcd`.
 
+use super::Editor;
 use crate::geom::Point;
 
 /// Canvas chrome (background / grid / selection) independent of the UI theme picker.
@@ -53,51 +54,56 @@ impl ViewOverlay {
     }
 }
 
+impl Editor {
+    pub fn view_overlay(&self) -> Option<&ViewOverlay> {
+        self.view_overlay_for_pane(self.active_pane())
+    }
+
+    pub fn view_overlay_for_pane(&self, pane: usize) -> Option<&ViewOverlay> {
+        self.view_overlay[pane.min(1)].as_ref()
+    }
+
+    pub fn set_view_overlay(&mut self, overlay: Option<ViewOverlay>) {
+        self.view_overlay = [overlay.clone(), overlay];
+    }
+
+    pub fn set_view_overlay_for_pane(&mut self, pane: usize, overlay: Option<ViewOverlay>) {
+        self.view_overlay[pane.min(1)] = overlay;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::library::LibrarySet;
-    use crate::Editor;
+
+    fn with_ink(ink: [u8; 4]) -> Option<ViewOverlay> {
+        Some(ViewOverlay {
+            ink: Some(ink),
+            ..Default::default()
+        })
+    }
 
     #[test]
     fn overlay_is_not_in_undo() {
         let mut ed = Editor::new(LibrarySet::new());
         ed.set_grid(10, 10);
-        ed.set_view_overlay(Some(ViewOverlay {
-            ink: Some([0, 0, 0, 255]),
-            ..Default::default()
-        }));
-        assert!(ed.view_overlay().is_some());
+        ed.set_view_overlay(with_ink([0, 0, 0, 255]));
         ed.undo();
-        assert!(ed.view_overlay().is_some());
-        assert_eq!(ed.view_overlay().unwrap().ink, Some([0, 0, 0, 255]));
+        assert_eq!(ed.view_overlay(), with_ink([0, 0, 0, 255]).as_ref());
     }
 
     #[test]
     fn overlay_is_independent_per_pane() {
         let mut ed = Editor::new(LibrarySet::new());
         ed.set_split(true);
-        ed.set_view_overlay_for_pane(
-            0,
-            Some(ViewOverlay {
-                ink: Some([1, 0, 0, 255]),
-                ..Default::default()
-            }),
-        );
-        ed.set_view_overlay_for_pane(
-            1,
-            Some(ViewOverlay {
-                ink: Some([0, 1, 0, 255]),
-                ..Default::default()
-            }),
-        );
+        let (left, right) = (with_ink([1, 0, 0, 255]), with_ink([0, 1, 0, 255]));
+        ed.set_view_overlay_for_pane(0, left.clone());
+        ed.set_view_overlay_for_pane(1, right.clone());
         ed.set_active_pane(0);
-        assert_eq!(ed.view_overlay().unwrap().ink, Some([1, 0, 0, 255]));
+        assert_eq!(ed.view_overlay(), left.as_ref());
         ed.set_active_pane(1);
-        assert_eq!(ed.view_overlay().unwrap().ink, Some([0, 1, 0, 255]));
-        assert_eq!(
-            ed.view_overlay_for_pane(0).unwrap().ink,
-            Some([1, 0, 0, 255])
-        );
+        assert_eq!(ed.view_overlay(), right.as_ref());
+        assert_eq!(ed.view_overlay_for_pane(0), left.as_ref());
     }
 }

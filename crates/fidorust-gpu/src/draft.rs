@@ -1,67 +1,57 @@
-//! Live draft / rubber-band preview.
+//! What is being drawn, before its last click.
 
-use fidorust_core::geom::Point;
-use fidorust_core::Tool;
+use fidorust_core::{Editor, Point, Primitive, Tool};
 
-use crate::scene::Scene;
-use crate::shapes::rect_corners;
+use crate::scene::{Paint, Scene};
+use crate::shapes::xy;
+use crate::theme::Rgba;
 
-pub struct DraftParams<'a> {
-    pub points: &'a [Point],
-    pub tool: Option<Tool>,
-    pub filled: bool,
-    pub hover: Option<Point>,
+/// First and last point of the draft; the pointer stands for a last point still to come.
+pub(crate) fn draft_span(ed: &Editor) -> Option<(Point, Point)> {
+    let (&first, rest) = ed.draft_points().split_first()?;
+    let last = rest.last().copied().or(ed.hover())?;
+    (first != last).then_some((first, last))
 }
 
-pub(crate) fn add_draft(
-    scene: &mut Scene,
-    params: &DraftParams<'_>,
-    preview: [f32; 4],
-    stroke_w: f32,
-) {
-    let pts = params.points;
-    if pts.is_empty() {
-        return;
-    }
-    let a = pts[0];
-    let b = if pts.len() >= 2 {
-        pts[pts.len() - 1]
-    } else if let Some(h) = params.hover {
-        h
-    } else {
-        return;
+pub(crate) fn add_draft(scene: &mut Scene, ed: &Editor, color: Rgba) {
+    let defaults = &ed.doc().defaults;
+    let paint_as = |hundredths: i32| Paint {
+        color,
+        stroke: hundredths as f32 / 100.0,
     };
-    match params.tool {
-        Some(Tool::Ellipse) => {
-            if a != b {
-                scene.push_ellipse(a, b, params.filled, stroke_w, preview, false);
-            }
+    match ed.draft_tool() {
+        // Drawn above the sheet with the other rulers.
+        None | Some(Tool::Ruler) => {}
+        Some(Tool::Poly) => {
+            add_open_shape(scene, ed, paint_as(defaults.poly.stroke_hundredths));
         }
-        Some(Tool::Rect) | Some(Tool::PcbBoard) => {
-            if a != b {
-                let corners = rect_corners(a, b);
-                if params.filled {
-                    scene.fill_polygon(&corners, preview, false);
-                } else {
-                    scene.stroke_poly(&corners, true, stroke_w, preview, false);
-                }
-            }
+        Some(Tool::Bezier) => {
+            add_open_shape(scene, ed, paint_as(defaults.bezier_stroke_hundredths));
         }
-        Some(Tool::Poly) | Some(Tool::Bezier) => {
-            scene.stroke_poly(pts, false, stroke_w, preview, false);
-            if let Some(h) = params.hover {
-                if let Some(&last) = pts.last() {
-                    if last != h {
-                        scene.push_line(last, h, stroke_w, preview, false);
-                    }
-                }
-            }
+        Some(tool) => {
+            let Some((a, b)) = draft_span(ed) else {
+                return;
+            };
+            let (filled, layer) = (ed.filled(), ed.layer());
+            let p = match tool {
+                Tool::Ellipse => Primitive::ellipse(a, b, filled, layer),
+                Tool::Rect => Primitive::rect(a, b, filled, layer),
+                Tool::PcbBoard => Primitive::pcb_board(a, b, filled, layer),
+                _ => Primitive::line(a, b, layer),
+            };
+            let stroke = defaults.stroke_width_for(&p);
+            scene.primitive(&p, Paint { color, stroke });
         }
-        Some(Tool::Ruler) => {}
-        _ => {
-            if a != b {
-                scene.push_line(a, b, stroke_w, preview, false);
-            }
+    }
+}
+
+/// The points so far, and a segment to the pointer.
+fn add_open_shape(scene: &mut Scene, ed: &Editor, paint: Paint) {
+    let points = ed.draft_points();
+    scene.open_polyline(points, paint);
+    if let (Some(&last), Some(pointer)) = (points.last(), ed.hover()) {
+        if last != pointer {
+            scene.line(xy(last), xy(pointer), paint);
         }
     }
 }

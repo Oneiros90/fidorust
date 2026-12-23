@@ -1,62 +1,32 @@
 //! Drawing layers stored in the document (`.fcd` `LD` lines).
 
-use serde::{Deserialize, Deserializer, Serialize};
-
+use crate::library::{max_used_layer_index, LibrarySet};
 use crate::primitive::Primitive;
+use crate::reorder;
+use serde::{Deserialize, Serialize};
 
-/// Opaque RGB (`alpha = 255`).
-pub const fn rgb(r: u8, g: u8, b: u8) -> [u8; 4] {
-    [r, g, b, 255]
-}
-
-fn deserialize_rgba<'de, D>(deserializer: D) -> Result<[u8; 4], D::Error>
-where
-    D: Deserializer<'de>,
-{
-    let vals = Vec::<u8>::deserialize(deserializer)?;
-    match vals.as_slice() {
-        [r, g, b] => Ok([*r, *g, *b, 255]),
-        [r, g, b, a] => Ok([*r, *g, *b, *a]),
-        _ => Err(serde::de::Error::custom(
-            "color must be [r,g,b] or [r,g,b,a]",
-        )),
-    }
-}
-
-/// 127 µm per logical unit (0.96 `DEFAULT_MICRON_PER_LU`).
-pub const MICRON_PER_LU: i32 = 127;
 /// Maximum number of layers (`LayerId` is `u8`).
 pub const MAX_LAYERS: usize = 256;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// Position of a layer in the [`LayerSet`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LayerId(pub u8);
 
 impl LayerId {
+    /// The first layer stands in for a number that cannot be one.
     pub fn from_i32(v: i32) -> Self {
-        if (0..=u8::MAX as i32).contains(&v) {
-            Self(v as u8)
-        } else {
-            Self(0)
-        }
+        Self(u8::try_from(v).unwrap_or(0))
     }
 
     pub fn index(self) -> usize {
-        self.0 as usize
-    }
-
-    pub fn remap_after_remove(self, removed: u8) -> Self {
-        Self(remap_after_remove(self.0, removed))
-    }
-
-    pub fn remap_after_reorder(self, from: u8, to: u8) -> Self {
-        Self(remap_after_reorder(self.0, from, to))
+        usize::from(self.0)
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct LayerInfo {
     pub name: String,
-    #[serde(deserialize_with = "deserialize_rgba")]
+    /// RGBA.
     pub color: [u8; 4],
     pub show: bool,
 }
@@ -70,31 +40,32 @@ impl LayerInfo {
         }
     }
 
-    fn generic(index: usize) -> Self {
+    fn standard(index: usize) -> Self {
         Self::new(standard_layer_name(index), palette_color(index), true)
     }
 }
 
-/// Classic FidoCAD sheets, then repeating palette colours for extra layers.
-pub fn palette_color(index: usize) -> [u8; 4] {
-    const PALETTE: [[u8; 4]; 8] = [
-        rgb(0, 0, 0),
-        rgb(0, 0, 192),
-        rgb(0, 192, 0),
-        rgb(0, 150, 150),
-        rgb(192, 0, 0),
-        rgb(160, 0, 160),
-        rgb(192, 128, 0),
-        rgb(80, 80, 80),
+/// Classic FidoCAD layers, then repeating palette colours for the others.
+fn palette_color(index: usize) -> [u8; 4] {
+    const PALETTE: [[u8; 3]; 8] = [
+        [0, 0, 0],
+        [0, 0, 192],
+        [0, 192, 0],
+        [0, 150, 150],
+        [192, 0, 0],
+        [160, 0, 160],
+        [192, 128, 0],
+        [80, 80, 80],
     ];
-    PALETTE[index % PALETTE.len()]
+    let [r, g, b] = PALETTE[index % PALETTE.len()];
+    [r, g, b, 255]
 }
 
-/// Number of classic FidoCAD sheets used for new documents and files without `LD`.
-pub const FALLBACK_LAYER_COUNT: usize = 4;
+/// Number of classic FidoCAD layers, used for new documents and files without `LD`.
+const FALLBACK_LAYER_COUNT: usize = 4;
 
 /// Stable English names stored in the document / `.fcd`. The UI localizes them.
-pub fn standard_layer_name(index: usize) -> String {
+pub(crate) fn standard_layer_name(index: usize) -> String {
     match index {
         0 => "Schematic".into(),
         1 => "PCB copper side".into(),
@@ -104,21 +75,16 @@ pub fn standard_layer_name(index: usize) -> String {
     }
 }
 
-/// The four classic FidoCAD layers used for new documents and files without `LD`.
-pub fn fidocad_fallback() -> Vec<LayerInfo> {
-    (0..FALLBACK_LAYER_COUNT)
-        .map(|i| LayerInfo::new(standard_layer_name(i), palette_color(i), true))
-        .collect()
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// What a file export changes about one layer.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct ExportLayerOverlay {
     pub show: bool,
+    #[serde(default)]
     pub invert: bool,
     pub color: Option<[u8; 4]>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct LayerSet {
     layers: Vec<LayerInfo>,
 }
@@ -126,13 +92,13 @@ pub struct LayerSet {
 impl Default for LayerSet {
     fn default() -> Self {
         Self {
-            layers: fidocad_fallback(),
+            layers: (0..FALLBACK_LAYER_COUNT).map(LayerInfo::standard).collect(),
         }
     }
 }
 
 impl LayerSet {
-    pub fn from_vec(layers: Vec<LayerInfo>) -> Self {
+    pub(crate) fn from_vec(layers: Vec<LayerInfo>) -> Self {
         Self { layers }
     }
 
@@ -152,142 +118,89 @@ impl LayerSet {
         self.layers.get(index)
     }
 
-    pub fn remove(&mut self, index: usize) -> LayerInfo {
-        self.layers.remove(index)
+    pub fn get_mut(&mut self, index: usize) -> Option<&mut LayerInfo> {
+        self.layers.get_mut(index)
     }
 
-    pub fn move_item(&mut self, from: usize, to: usize) {
-        let item = self.layers.remove(from);
-        self.layers.insert(to, item);
+    pub(crate) fn remove(&mut self, index: usize) {
+        self.layers.remove(index);
     }
 
-    pub fn update(&mut self, index: usize, f: impl FnOnce(&mut LayerInfo)) -> bool {
-        match self.layers.get_mut(index) {
-            Some(layer) => {
-                f(layer);
-                true
-            }
-            None => false,
-        }
+    pub(crate) fn move_item(&mut self, from: usize, to: usize) {
+        reorder::move_item(&mut self.layers, from, to);
     }
 
+    /// Unknown layers are visible, and black.
     pub fn visible(&self, id: LayerId) -> bool {
-        self.layers.get(id.index()).map(|l| l.show).unwrap_or(true)
+        self.get(id.index()).is_none_or(|l| l.show)
     }
 
     pub fn color(&self, id: LayerId) -> [u8; 4] {
-        self.layers
-            .get(id.index())
-            .map(|l| l.color)
-            .unwrap_or(rgb(0, 0, 0))
+        self.get(id.index()).map_or([0, 0, 0, 255], |l| l.color)
     }
 
-    /// Overlay used by file export (`bw` / invert / per-layer color). Empty `overlays`
-    /// with `bw` blacks every visible layer; otherwise each overlay is applied in order.
+    /// Colours and visibility for a file export. `bw` paints everything black and keeps the
+    /// transparency; without `overlays` it applies to the visible layers.
     pub fn apply_export_overlay(&mut self, bw: bool, overlays: &[ExportLayerOverlay]) {
-        if overlays.is_empty() {
-            if bw {
-                for i in 0..self.len() {
-                    self.update(i, |info| {
-                        if info.show {
-                            info.color = [0, 0, 0, info.color[3]];
-                        }
-                    });
-                }
+        if overlays.is_empty() && bw {
+            for layer in self.layers.iter_mut().filter(|l| l.show) {
+                layer.color = [0, 0, 0, layer.color[3]];
             }
-            return;
         }
-        for (i, overlay) in overlays.iter().enumerate() {
-            self.update(i, |info| {
-                info.show = overlay.show;
-                if bw {
-                    let a = overlay.color.map(|c| c[3]).unwrap_or(info.color[3]);
-                    info.color = [0, 0, 0, a];
-                } else if let Some(c) = overlay.color {
-                    info.color = c;
-                } else if overlay.invert {
-                    info.color = [
-                        255 - info.color[0],
-                        255 - info.color[1],
-                        255 - info.color[2],
-                        info.color[3],
-                    ];
-                }
-            });
+        for (layer, overlay) in self.layers.iter_mut().zip(overlays) {
+            layer.show = overlay.show;
+            let color = overlay.color.unwrap_or(layer.color);
+            let [r, g, b, a] = color;
+            layer.color = if bw {
+                [0, 0, 0, a]
+            } else if overlay.invert && overlay.color.is_none() {
+                [255 - r, 255 - g, 255 - b, a]
+            } else {
+                color
+            };
         }
     }
 
-    pub fn ensure_len(&mut self, n: usize) {
-        let n = n.clamp(1, MAX_LAYERS);
-        while self.layers.len() < n {
-            let i = self.layers.len();
-            self.layers.push(LayerInfo::generic(i));
+    /// Add generic layers until there are `n`.
+    pub(crate) fn ensure_len(&mut self, n: usize) {
+        for i in self.layers.len()..n.clamp(1, MAX_LAYERS) {
+            self.layers.push(LayerInfo::standard(i));
         }
     }
 
-    pub fn add(&mut self) -> Option<LayerId> {
-        if self.layers.len() >= MAX_LAYERS {
+    /// Add generic layers until every layer that `prims` are drawn on exists.
+    pub(crate) fn cover_used(&mut self, prims: &[Primitive], libs: &LibrarySet) {
+        self.ensure_len(max_used_layer_index(prims, libs) + 1);
+    }
+
+    pub(crate) fn add(&mut self) -> Option<LayerId> {
+        let i = self.layers.len();
+        if i >= MAX_LAYERS {
             return None;
         }
-        let i = self.layers.len();
-        self.layers.push(LayerInfo::generic(i));
+        self.layers.push(LayerInfo::standard(i));
         Some(LayerId(i as u8))
     }
 
+    pub fn last_id(&self) -> LayerId {
+        LayerId(self.layers.len().saturating_sub(1) as u8)
+    }
+
+    /// `id`, or the first layer when there is no such one.
     pub fn clamp_id(&self, id: LayerId) -> LayerId {
-        let max = self.layers.len().saturating_sub(1) as u8;
-        if id.0 > max {
+        if id.index() < self.layers.len() {
+            id
+        } else {
             LayerId(0)
-        } else {
-            id
         }
     }
 }
 
-pub fn remap_after_remove(id: u8, removed: u8) -> u8 {
-    if id > removed {
-        id - 1
-    } else {
-        id
-    }
-}
-
-/// Remap a layer index after `Vec::remove(from)` + `Vec::insert(to, …)`.
-pub fn remap_after_reorder(id: u8, from: u8, to: u8) -> u8 {
-    if from == to {
-        return id;
-    }
-    if from < to {
-        if id == from {
-            to
-        } else if id > from && id <= to {
-            id - 1
-        } else {
-            id
-        }
-    } else if id == from {
-        to
-    } else if id >= to && id < from {
-        id + 1
-    } else {
-        id
-    }
-}
-
-pub fn remap_primitive_layers(prims: &mut [Primitive], f: impl Fn(LayerId) -> LayerId) {
+/// Move every primitive from layer `i` to layer `f(i)`.
+pub(crate) fn remap_layers(prims: &mut [Primitive], f: impl Fn(usize) -> usize) {
     for p in prims {
-        let next = f(p.layer());
-        if next != p.layer() {
-            p.set_layer(next);
-        }
+        p.set_layer(LayerId(f(p.layer().index()) as u8));
     }
-}
-
-pub fn count_on_layer(prims: &[Primitive], id: LayerId) -> usize {
-    prims
-        .iter()
-        .filter(|p| p.assigned_layer() == Some(id))
-        .count()
 }
 
 #[cfg(test)]
@@ -295,42 +208,83 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reorder_remap_move_down() {
-        // [0,1,2,3] move 0 → 2  => [1,2,0,3]
-        assert_eq!(remap_after_reorder(0, 0, 2), 2);
-        assert_eq!(remap_after_reorder(1, 0, 2), 0);
-        assert_eq!(remap_after_reorder(2, 0, 2), 1);
-        assert_eq!(remap_after_reorder(3, 0, 2), 3);
+    fn new_documents_have_the_classic_layers() {
+        let layers = LayerSet::default();
+        let names: Vec<&str> = layers.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "Schematic",
+                "PCB copper side",
+                "PCB component side",
+                "Silkscreen"
+            ]
+        );
+        assert_eq!(layers.color(LayerId(3)), [0, 150, 150, 255]);
     }
 
     #[test]
-    fn reorder_remap_move_up() {
-        // [0,1,2,3] move 2 → 0  => [2,0,1,3]
-        assert_eq!(remap_after_reorder(2, 2, 0), 0);
-        assert_eq!(remap_after_reorder(0, 2, 0), 1);
-        assert_eq!(remap_after_reorder(1, 2, 0), 2);
-        assert_eq!(remap_after_reorder(3, 2, 0), 3);
+    fn extra_layers_are_numbered_and_repeat_the_palette() {
+        let mut layers = LayerSet::default();
+        layers.ensure_len(9);
+        assert_eq!(layers.len(), 9);
+        assert_eq!(layers.get(4).unwrap().name, "Layer 5");
+        assert_eq!(layers.color(LayerId(4)), [192, 0, 0, 255]);
+        assert_eq!(layers.color(LayerId(8)), layers.color(LayerId(0)));
+        layers.ensure_len(2);
+        assert_eq!(layers.len(), 9, "never shrinks");
     }
 
     #[test]
-    fn remove_remap() {
-        assert_eq!(remap_after_remove(0, 1), 0);
-        assert_eq!(remap_after_remove(1, 1), 1);
-        assert_eq!(remap_after_remove(2, 1), 1);
-        assert_eq!(remap_after_remove(3, 1), 2);
+    fn there_is_a_last_layer() {
+        let mut layers = LayerSet::default();
+        layers.ensure_len(MAX_LAYERS + 5);
+        assert_eq!(layers.last_id(), LayerId(255));
+        assert_eq!(layers.add(), None);
     }
 
     #[test]
-    fn fallback_uses_english_names_and_palette() {
-        let layers = fidocad_fallback();
-        assert_eq!(layers[0].name, "Schematic");
-        assert_eq!(layers[1].name, "PCB copper side");
-        assert_eq!(layers[2].name, "PCB component side");
-        assert_eq!(layers[3].name, "Silkscreen");
-        assert_eq!(layers[0].color, palette_color(0));
-        assert_eq!(layers[3].color, palette_color(3));
-        assert_eq!(standard_layer_name(4), "Layer 5");
-        assert_eq!(palette_color(4), rgb(192, 0, 0));
-        assert_eq!(palette_color(6), rgb(192, 128, 0));
+    fn unknown_layers() {
+        let layers = LayerSet::default();
+        assert!(layers.visible(LayerId(9)));
+        assert_eq!(layers.color(LayerId(9)), [0, 0, 0, 255]);
+        assert_eq!(layers.clamp_id(LayerId(9)), LayerId(0));
+        assert_eq!(layers.clamp_id(LayerId(3)), LayerId(3));
+        assert_eq!(LayerId::from_i32(256), LayerId(0));
+        assert_eq!(LayerId::from_i32(-1), LayerId(0));
+    }
+
+    #[test]
+    fn export_overlay() {
+        let overlay = |show, invert, color| ExportLayerOverlay {
+            show,
+            invert,
+            color,
+        };
+        let overlays = [
+            overlay(true, true, None),
+            overlay(false, true, Some([1, 2, 3, 4])),
+        ];
+        let export = |bw, overlays: &[ExportLayerOverlay]| {
+            let mut layers = LayerSet::default();
+            layers.get_mut(1).unwrap().color[3] = 80;
+            layers.get_mut(2).unwrap().show = false;
+            layers.apply_export_overlay(bw, overlays);
+            let colors = [0, 1, 2].map(|i| layers.color(LayerId(i)));
+            (colors, layers.visible(LayerId(1)))
+        };
+        let green = [0, 192, 0, 255];
+        assert_eq!(
+            export(false, &overlays),
+            ([[255, 255, 255, 255], [1, 2, 3, 4], green], false)
+        );
+        assert_eq!(
+            export(true, &overlays),
+            ([[0, 0, 0, 255], [0, 0, 0, 4], green], false)
+        );
+        assert_eq!(
+            export(true, &[]),
+            ([[0, 0, 0, 255], [0, 0, 0, 80], green], true)
+        );
     }
 }

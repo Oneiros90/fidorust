@@ -1,4 +1,6 @@
 name: Pages
+# The site: the web app, and the Pro module of every version. The repository of Pro runs it again
+# when it has released a module.
 
 on:
   workflow_dispatch:
@@ -20,59 +22,26 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-
-      - name: Cache Rust
-        uses: Swatinem/rust-cache@v2
-
-      - name: Install wasm-pack
-        uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-pack
-
-      - name: Install Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: apps/ui/package-lock.json
-
-      - name: Install frontend dependencies
-        working-directory: apps/ui
-        run: npm ci
-
-      - name: Sync version from tag
+      - name: Set the version of the tag
         if: startsWith(github.ref, 'refs/tags/v')
         run: node tools/bump.mjs "${{ github.ref_name }}" --files-only
 
-      - name: Build web
+      - name: Build
         working-directory: apps/ui
         env:
           VITE_PRO_LICENSE_HASH: ${{ secrets.VITE_PRO_LICENSE_HASH }}
         run: |
-          npm run wasm
-          npx vite build --base /${{ github.event.repository.name }}/
+          npm run build:web -- --base "/${{ github.event.repository.name }}/"
           touch dist/.nojekyll
 
-      - name: Stage encrypted Pro modules from Releases
+      - name: Add the Pro modules
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash tools/stage-pro-modules.sh apps/ui/dist/pro
 
-      - name: Note missing module for this app version
-        run: |
-          set -euo pipefail
-          VERSION="$(node -p "require('./apps/ui/package.json').version")"
-          DAT="apps/ui/dist/pro/${VERSION}/fidorust-pro.dat"
-          if [ ! -f "$DAT" ]; then
-            echo "::warning::No Pro module for ${VERSION} yet. Site deploys anyway; activation 404s until fidorust-pro ships ${VERSION}."
-          fi
-
-      - name: Upload GitHub Pages artifact
+      - name: Upload the site
         uses: actions/upload-pages-artifact@v5
         with:
           path: apps/ui/dist
@@ -85,6 +54,6 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-      - name: Deploy to GitHub Pages
+      - name: Deploy
         id: deploy
         uses: actions/deploy-pages@v5

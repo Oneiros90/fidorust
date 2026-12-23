@@ -1,169 +1,117 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { getAppSession } from '../app/appContext';
-	import {
-		appVersion,
-		checkDesktopUpdate,
-		displayVersion,
-		isDesktopApp,
-		openReleasePage,
-		type LatestRelease
-	} from '../lib/updates';
+	import { GRID_MAX, SNAP_MAX } from '../app/sheets.svelte';
+	import { APP_VERSION, findUpdate, openPage, type Release } from '../desktop/updates';
 	import StatusSettingPill from './StatusSettingPill.svelte';
 
 	const app = getAppSession();
+	const { sheets } = app;
+	const status = $derived(app.status);
+	let update = $state.raw<Release | null>(null);
 
-	let update = $state<LatestRelease | null>(null);
-
-	const updateLabel = $derived(update ? app.t.updateTo.replace('{version}', update.tag) : '');
-
-	let versionWidth = $state(0);
-
-	function trackVersion(node: HTMLElement) {
-		const apply = () => {
-			versionWidth = node.offsetWidth;
-		};
-		apply();
-		const ro = new ResizeObserver(apply);
-		ro.observe(node);
-		return () => ro.disconnect();
-	}
-
-	onMount(() => {
-		void (async () => {
-			if (!(await isDesktopApp())) return;
-			update = await checkDesktopUpdate(appVersion);
-		})();
+	onMount(async () => {
+		update = await findUpdate();
 	});
-
-	const openUpdate = () => {
-		const url = update?.url;
-		if (url) void openReleasePage(url);
-	};
 </script>
 
-<footer class="status">
-	<div class="row" style:padding-right={versionWidth > 0 ? `${versionWidth}px` : undefined}>
-		<span class="title">{app.status.title || app.t.statusReady}</span>
-		<span>{app.t.layer} {app.status.layer}</span>
-		<span>{app.status.x}, {app.status.y} LU</span>
-		{#if app.status.pcb}
-			<span>{app.status.xmm.toFixed(2)} × {app.status.ymm.toFixed(2)} mm</span>
-		{/if}
-		<span>{Math.round(app.status.zoom * 100)}%</span>
-		<span>{app.status.n} obj</span>
-		{#if app.status.selected}
-			<span>sel {app.status.selected}</span>
-		{:else if app.status.hover_op}
-			<span>{app.status.hover_op}</span>
-		{/if}
-		{#if app.status.pending_component}<span>{app.t.component}: {app.status.pending_component}</span
-			>{/if}
-		<span class="pills">
-			<StatusSettingPill
-				label={app.t.statusSnap}
-				x={app.status.snap}
-				y={app.status.snap_y}
-				enabled={app.status.snap_enable}
-				enabledLabel={app.t.enableSnap}
-				offLabel={app.t.statusOff}
-				min={1}
-				max={20}
-				onX={(v) => app.setSnap(v, app.status.snap_y)}
-				onY={(v) => app.setSnap(app.status.snap, v)}
-				onEnabled={app.setSnapEnable}
-			/>
-			<StatusSettingPill
-				label={app.t.statusGrid}
-				x={app.status.grid}
-				y={app.status.grid_y}
-				enabled={app.status.show_grid}
-				enabledLabel={app.t.showGrid}
-				offLabel={app.t.statusOff}
-				min={1}
-				max={40}
-				onX={(v) => app.setGrid(v, app.status.grid_y)}
-				onY={(v) => app.setGrid(app.status.grid, v)}
-				onEnabled={app.setShowGrid}
-			/>
-		</span>
+<footer>
+	<span class="title">{status.title || app.t.statusReady}</span>
+	<span>{app.t.layer} {status.layer}</span>
+	<span>{status.x}, {status.y} LU</span>
+	<span>{Math.round(status.zoom * 100)}%</span>
+	<span>{status.n} obj</span>
+	{#if status.selected}
+		<span>sel {status.selected}</span>
+	{:else if status.hover_op}
+		<span>{status.hover_op}</span>
+	{/if}
+	{#if status.pending_component}
+		<span>{app.t.component}: {status.pending_component}</span>
+	{/if}
+	<div class="pills">
+		<StatusSettingPill
+			label={app.t.statusSnap}
+			x={status.snap}
+			y={status.snap_y}
+			max={SNAP_MAX}
+			enabled={status.snap_enable}
+			enabledLabel={app.t.enableSnap}
+			onChange={(x, y) => sheets.setSnap(x, y)}
+			onEnable={(on) => sheets.setSnapEnable(on)}
+		/>
+		<StatusSettingPill
+			label={app.t.statusGrid}
+			x={status.grid}
+			y={status.grid_y}
+			max={GRID_MAX}
+			enabled={status.show_grid}
+			enabledLabel={app.t.showGrid}
+			onChange={(x, y) => sheets.setGrid(x, y)}
+			onEnable={(on) => sheets.setShowGrid(on)}
+		/>
 	</div>
-	<div class="version" {@attach trackVersion}>
-		<span>{displayVersion(appVersion)}</span>
+	<div class="version">
+		v{APP_VERSION}
 		{#if update}
-			<button type="button" class="update-pill" onclick={openUpdate}>{updateLabel}</button>
+			{@const { tag, url } = update}
+			<button type="button" onclick={() => openPage(url)}>
+				{app.t.updateTo.replace('{version}', tag)}
+			</button>
 		{/if}
 	</div>
 </footer>
 
 <style>
-	.status {
+	footer {
+		position: relative;
+		z-index: var(--z-flyout);
 		display: flex;
-		align-items: stretch;
+		align-items: center;
+		gap: 16px;
 		flex-shrink: 0;
+		padding: 4px 12px;
 		font-size: 12px;
 		font-family: var(--mono);
 		background: var(--bg-menu);
 		border-top: 1px solid var(--border);
 		color: var(--fg-muted);
 		white-space: nowrap;
-		overflow: visible;
-		position: relative;
-		z-index: var(--z-flyout);
 	}
-	.row {
-		display: flex;
-		flex: 1 1 auto;
-		flex-wrap: nowrap;
-		align-items: center;
-		gap: 16px;
-		min-width: 0;
-		width: 100%;
-		padding: 4px 12px;
-		overflow: visible;
-	}
-	.row > :not(.title) {
+	footer > * {
 		flex-shrink: 0;
 	}
-	.title {
+	footer > .title {
+		flex-shrink: 1;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
 	.pills {
-		display: inline-flex;
-		flex-wrap: nowrap;
+		display: flex;
 		align-items: center;
 		gap: 6px;
 	}
+	/* On top of the rest when the window is narrow. */
 	.version {
-		position: absolute;
+		position: sticky;
 		right: 0;
-		top: 0;
-		height: 100%;
-		display: inline-flex;
+		display: flex;
 		align-items: center;
 		gap: 8px;
-		padding: 0 12px 0 16px;
+		margin-left: auto;
 		background: var(--bg-menu);
-		white-space: nowrap;
 	}
-	.update-pill {
+	button {
 		font: inherit;
-		font-size: inherit;
 		line-height: 1.4;
 		padding: 1px 8px;
 		border: none;
 		border-radius: 999px;
 		background: var(--accent);
 		color: var(--accent-fg);
-		cursor: pointer;
 	}
-	.update-pill:hover {
+	button:hover {
 		filter: brightness(1.08);
-	}
-	.update-pill:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
 	}
 </style>

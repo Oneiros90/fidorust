@@ -1,14 +1,12 @@
 //! Axis-aligned rectangle.
 
-use serde::{Deserialize, Serialize};
-
+use super::shape::filled_props;
+use super::Shape;
 use crate::geom::{Aabb, Point};
 use crate::layers::LayerId;
+use crate::properties::{PropField, PropFieldValue};
 
-use super::traits::{map_ab, set_ab, Geometry, HitTest};
-use crate::properties::{apply_filled, read_filled, PropField, PropFieldValue, PropSource};
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Rect {
     pub a: Point,
     pub b: Point,
@@ -16,61 +14,39 @@ pub struct Rect {
     pub layer: LayerId,
 }
 
-impl Geometry for Rect {
-    fn layer(&self) -> LayerId {
-        self.layer
-    }
-    fn set_layer(&mut self, layer: LayerId) {
-        self.layer = layer;
-    }
+/// PCB board outline: a rectangle that the autorouter keeps in.
+pub type PcbBoard = Rect;
+
+impl Shape for Rect {
     fn aabb(&self) -> Aabb {
         Aabb::from_points([self.a, self.b])
     }
+
     fn control_points(&self) -> Vec<Point> {
         vec![self.a, self.b]
     }
-    fn set_control_point(&mut self, index: usize, p: Point) {
-        set_ab(&mut self.a, &mut self.b, index, p);
-    }
-    fn transform_points(&mut self, f: impl Fn(Point) -> Point) {
-        map_ab(&mut self.a, &mut self.b, f);
-    }
-}
 
-impl HitTest for Rect {
+    fn for_each_point_mut(&mut self, mut f: impl FnMut(&mut Point)) {
+        f(&mut self.a);
+        f(&mut self.b);
+    }
+
     fn body_hit(&self, x: f64, y: f64, tol2: f64) -> bool {
-        let minx = self.a.x.min(self.b.x) as f64;
-        let maxx = self.a.x.max(self.b.x) as f64;
-        let miny = self.a.y.min(self.b.y) as f64;
-        let maxy = self.a.y.max(self.b.y) as f64;
+        let Aabb { min, max } = self.aabb();
+        let (min_x, min_y) = (f64::from(min.x), f64::from(min.y));
+        let (max_x, max_y) = (f64::from(max.x), f64::from(max.y));
         let tol = tol2.sqrt();
-        if self.filled {
-            x >= minx - tol && x <= maxx + tol && y >= miny - tol && y <= maxy + tol
-        } else {
-            let on_h = (y - miny).abs() <= tol || (y - maxy).abs() <= tol;
-            let on_v = (x - minx).abs() <= tol || (x - maxx).abs() <= tol;
-            (on_h && x >= minx - tol && x <= maxx + tol)
-                || (on_v && y >= miny - tol && y <= maxy + tol)
-        }
+        let inside_x = x >= min_x - tol && x <= max_x + tol;
+        let inside_y = y >= min_y - tol && y <= max_y + tol;
+        let on_edge = |v: f64, min: f64, max: f64| (v - min).abs() <= tol || (v - max).abs() <= tol;
+        inside_x
+            && inside_y
+            && (self.filled || on_edge(x, min_x, max_x) || on_edge(y, min_y, max_y))
     }
 
     fn paint_order(&self) -> u8 {
-        if self.filled {
-            0
-        } else {
-            1
-        }
+        u8::from(!self.filled)
     }
-}
 
-impl PropSource for Rect {
-    fn fields() -> &'static [PropField] {
-        &[PropField::Filled]
-    }
-    fn read(&self, field: PropField) -> Option<PropFieldValue> {
-        read_filled(self.filled, self.layer, field)
-    }
-    fn apply(&mut self, field: PropField, value: &PropFieldValue) -> bool {
-        apply_filled(&mut self.filled, &mut self.layer, field, value)
-    }
+    filled_props!();
 }

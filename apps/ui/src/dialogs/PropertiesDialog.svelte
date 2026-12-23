@@ -1,227 +1,133 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import type { Dict } from '../i18n';
-	import type { LayersData } from '../app/engineTypes';
+	import { getAppSession } from '../app/appContext';
 	import { rgbaCss } from '../lib/color';
-	import { clampInt } from '../lib/num';
-	import { displayLayerName } from '../app/layerOps';
 	import {
-		editStateToPatch,
-		fieldLabels,
-		type PropFieldId,
-		type PropFieldKind,
-		type PropFieldValue,
-		type PropFormField
+		parsePropValue,
+		PROP_LABELS,
+		toPatch,
+		type PropFormField,
+		type PropId,
+		type PropKind,
+		type PropValues
 	} from '../lib/propForm';
 	import Modal from './Modal.svelte';
 
-	let {
-		t,
-		fields,
-		layers,
-		onApply,
-		onCancel
-	}: {
-		t: Dict;
-		fields: PropFormField[];
-		layers: LayersData;
-		onApply: (patch: ReturnType<typeof editStateToPatch>) => void;
-		onCancel: () => void;
-	} = $props();
+	let { fields }: { fields: PropFormField[] } = $props();
 
-	const FULL_WIDTH: PropFieldId[] = ['text', 'useComponentLayers', 'padReach'];
+	const FULL_WIDTH: PropId[] = ['text', 'useComponentLayers', 'padReach'];
 
-	/** Shown as plain text: it is changed on the label, not here. */
-	const nameField = $derived(fields.some((f) => f.id === 'name'));
-	const editable = $derived(fields.filter((f) => f.id !== 'name'));
-
-	let edit = $state<Partial<Record<PropFieldId, PropFieldValue>>>(
-		untrack(() => Object.fromEntries(fields.map((f) => [f.id, f.value])))
+	const app = getAppSession();
+	const values = $state<PropValues>(
+		untrack(() => Object.fromEntries(fields.map(({ id, value }) => [id, value])))
 	);
-
-	function layerColor(i: number): string {
-		const l = layers.layers[i];
-		if (!l) return '#888';
-		return rgbaCss(l.color);
-	}
+	const name = $derived(fields.find(({ id }) => id === 'name'));
+	const layerColor = $derived(app.layers.list[Number(values.layer ?? NaN)]?.color);
 
 	function apply() {
-		for (const f of fields) {
-			if (f.kind.kind !== 'int') continue;
-			const st = edit[f.id];
-			if (st?.state === 'int') {
-				edit[f.id] = {
-					state: 'int',
-					value: clampInt(st.value, f.kind.min, f.kind.max)
-				};
-			}
+		app.edit.applyProperties(toPatch(fields, values));
+		app.dialogs.close();
+	}
+
+	/** Value and label of what can be chosen, `null` when it is written. */
+	function choices(kind: PropKind): [string, string][] | null {
+		const { t, layers } = app;
+		switch (kind.kind) {
+			case 'bool':
+				return [
+					['true', t.yes],
+					['false', t.no]
+				];
+			case 'choice':
+				return kind.options.map((option) => [option, option]);
+			case 'layer':
+				return layers.list.map((_, i) => [String(i), layers.nameOf(i)]);
+			case 'padStyle':
+				return [
+					['Round', t.padRound],
+					['Square', t.padSquare],
+					['SquareRounded', t.padSquareRounded]
+				];
+			case 'padReach':
+				return [
+					['Both', t.padReachBoth],
+					['Solder', t.padReachSolder],
+					['Component', t.padReachComponent]
+				];
+			default:
+				return null;
 		}
-		onApply(editStateToPatch(edit));
 	}
-
-	function getValue(id: PropFieldId): string {
-		const st = edit[id];
-		if (!st || st.state === 'unset') return '';
-		if (st.state === 'bool') return st.value ? 'true' : 'false';
-		if (st.state === 'int' || st.state === 'layer') return String(st.value);
-		return st.value;
-	}
-
-	function startsUnset(id: PropFieldId): boolean {
-		return fields.find((f) => f.id === id)?.value.state === 'unset';
-	}
-
-	function setValue(id: PropFieldId, kind: PropFieldKind['kind'], raw: string) {
-		if (raw === '') {
-			edit[id] = { state: 'unset' };
-			return;
-		}
-		if (kind === 'bool') edit[id] = { state: 'bool', value: raw === 'true' };
-		else if (kind === 'int') edit[id] = { state: 'int', value: Number(raw) };
-		else if (kind === 'string' || kind === 'choice') edit[id] = { state: 'string', value: raw };
-		else if (kind === 'layer') edit[id] = { state: 'layer', value: Number(raw) };
-		else if (kind === 'padReach') edit[id] = { state: 'padReach', value: raw };
-		else edit[id] = { state: 'padStyle', value: raw };
-	}
-
-	const useComponentLayersOn = $derived(
-		edit.useComponentLayers?.state === 'bool' && edit.useComponentLayers.value
-	);
 </script>
 
-<Modal
-	title={t.propTitle}
-	titleId="props-dlg-title"
-	maxWidth="480px"
-	onClose={onCancel}
-	onSubmit={apply}
->
+{#snippet control({ id, kind, value: initial, readOnly }: PropFormField)}
+	{@const options = choices(kind)}
+	{@const disabled = readOnly || (id === 'layer' && values.useComponentLayers === true)}
+	{@const value = String(values[id] ?? '')}
+	{#if options}
+		<select
+			{disabled}
+			{value}
+			onchange={(e) => (values[id] = parsePropValue(kind, e.currentTarget.value))}
+		>
+			<option value="">{app.t.indeterminate}</option>
+			{#each options as [option, label] (option)}
+				<option value={option}>{label}</option>
+			{/each}
+		</select>
+	{:else}
+		{@const number = kind.kind === 'int' ? kind : null}
+		<input
+			type={number ? 'number' : 'text'}
+			min={number?.min}
+			max={number?.max}
+			placeholder={number || initial === null ? app.t.indeterminate : undefined}
+			{disabled}
+			{value}
+			oninput={(e) => (values[id] = parsePropValue(kind, e.currentTarget.value))}
+		/>
+	{/if}
+{/snippet}
+
+<Modal title={app.t.propTitle} maxWidth="480px" onSubmit={apply}>
 	<div class="form">
-		{#if nameField}
-			<div class="full name">
-				{t.propName}
-				{#if startsUnset('name')}
-					<span class="muted">{t.indeterminate}</span>
-				{:else if getValue('name')}
-					<strong>{getValue('name')}</strong>
+		{#if name}
+			<div class="field full">
+				{app.t.propName}
+				{#if name.value}
+					<strong>{name.value}</strong>
 				{:else}
-					<span class="muted">{t.propNoName}</span>
+					<span class="muted">{name.value === null ? app.t.indeterminate : app.t.propNoName}</span>
 				{/if}
 			</div>
 		{/if}
-		{#each editable as field (field.id)}
-			<label
-				class={[
-					FULL_WIDTH.includes(field.id) && 'full',
-					field.id === 'useComponentLayers' && 'check',
-					field.kind.kind === 'layer' && useComponentLayersOn && 'off'
-				]}
-				title={field.id === 'useComponentLayers' ? t.propUseComponentLayersTooltip : undefined}
-			>
-				{t[fieldLabels[field.id]]}
-				{#if field.id === 'useComponentLayers'}
+		{#each fields as field (field.id)}
+			{#if field.id === 'useComponentLayers'}
+				<label class="full check" title={app.t.propUseComponentLayersTooltip}>
+					{app.t.propUseComponentLayers}
 					<input
 						type="checkbox"
 						disabled={field.readOnly}
-						checked={edit.useComponentLayers?.state === 'bool' && edit.useComponentLayers.value}
-						{@attach (node) => {
-							$effect(() => {
-								const st = edit.useComponentLayers;
-								node.indeterminate = !st || st.state === 'unset';
-							});
-						}}
-						onchange={(e) => setValue(field.id, 'bool', e.currentTarget.checked ? 'true' : 'false')}
+						checked={values.useComponentLayers === true}
+						indeterminate={values.useComponentLayers === null}
+						onchange={(e) => (values.useComponentLayers = e.currentTarget.checked)}
 					/>
-				{:else if field.kind.kind === 'bool'}
-					<select
-						disabled={field.readOnly}
-						value={getValue(field.id)}
-						onchange={(e) => setValue(field.id, 'bool', e.currentTarget.value)}
-					>
-						<option value="">{t.indeterminate}</option>
-						<option value="true">{t.yes}</option>
-						<option value="false">{t.no}</option>
-					</select>
-				{:else if field.kind.kind === 'int'}
-					<input
-						type="number"
-						min={field.kind.min}
-						max={field.kind.max}
-						step="1"
-						placeholder={t.indeterminate}
-						disabled={field.readOnly}
-						value={getValue(field.id)}
-						oninput={(e) => setValue(field.id, 'int', e.currentTarget.value)}
-					/>
-				{:else if field.kind.kind === 'string'}
-					<input
-						type="text"
-						placeholder={startsUnset(field.id) ? t.indeterminate : undefined}
-						disabled={field.readOnly}
-						value={getValue(field.id)}
-						oninput={(e) => setValue(field.id, 'string', e.currentTarget.value)}
-					/>
-				{:else if field.kind.kind === 'choice'}
-					<select
-						disabled={field.readOnly}
-						value={getValue(field.id)}
-						onchange={(e) => setValue(field.id, 'choice', e.currentTarget.value)}
-					>
-						<option value="">{t.indeterminate}</option>
-						{#each field.kind.options as name (name)}
-							<option value={name}>{name}</option>
-						{/each}
-					</select>
-				{:else if field.kind.kind === 'layer'}
-					<select
-						disabled={useComponentLayersOn}
-						value={getValue(field.id)}
-						onchange={(e) => setValue(field.id, 'layer', e.currentTarget.value)}
-					>
-						<option value="">{t.indeterminate}</option>
-						{#each layers.layers as l, i (i)}
-							<option value={String(i)}>
-								{displayLayerName(l.name, i, t) || `${t.layer} ${i}`}
-							</option>
-						{/each}
-					</select>
-					{#if getValue(field.id) !== ''}
-						<span
-							class="swatch"
-							style:background={layerColor(Number(getValue(field.id)))}
-							aria-hidden="true"
-						></span>
+				</label>
+			{:else if field.id !== 'name'}
+				<label class={['field', { full: FULL_WIDTH.includes(field.id) }]}>
+					{app.t[PROP_LABELS[field.id]]}
+					{@render control(field)}
+					{#if field.id === 'layer' && layerColor}
+						<span class="swatch" style:background={rgbaCss(layerColor)} aria-hidden="true"></span>
 					{/if}
-				{:else if field.kind.kind === 'padStyle'}
-					<select
-						disabled={field.readOnly}
-						value={getValue(field.id)}
-						onchange={(e) => setValue(field.id, 'padStyle', e.currentTarget.value)}
-					>
-						<option value="">{t.indeterminate}</option>
-						<option value="Round">{t.padRound}</option>
-						<option value="Square">{t.padSquare}</option>
-						<option value="SquareRounded">{t.padSquareRounded}</option>
-					</select>
-				{:else if field.kind.kind === 'padReach'}
-					<select
-						disabled={field.readOnly}
-						value={getValue(field.id)}
-						onchange={(e) => setValue(field.id, 'padReach', e.currentTarget.value)}
-					>
-						<option value="">{t.indeterminate}</option>
-						<option value="Both">{t.padReachBoth}</option>
-						<option value="Solder">{t.padReachSolder}</option>
-						<option value="Component">{t.padReachComponent}</option>
-					</select>
-				{/if}
-			</label>
+				</label>
+			{/if}
 		{/each}
-		<div class="dialog-actions">
-			<button type="button" class="primary" onclick={apply}>{t.ok}</button>
-			<button type="button" onclick={onCancel}>{t.cancel}</button>
-		</div>
 	</div>
+	{#snippet actions()}
+		<button type="button" class="primary" onclick={apply}>{app.t.ok}</button>
+		<button type="button" onclick={app.dialogs.close}>{app.t.cancel}</button>
+	{/snippet}
 </Modal>
 
 <style>
@@ -230,51 +136,31 @@
 		grid-template-columns: 1fr 1fr;
 		gap: 8px 16px;
 		align-items: end;
+		margin-bottom: 16px;
+		font-size: 13px;
 	}
-	label {
+	.field {
 		display: flex;
 		flex-direction: column;
 		gap: 3px;
-		font-size: 13px;
 		position: relative;
 	}
 	.full {
 		grid-column: 1 / -1;
 	}
 	.check {
-		flex-direction: row;
+		display: flex;
 		align-items: center;
 		gap: 8px;
 	}
-	.check input[type='checkbox'] {
-		width: auto;
+	.check input {
 		margin: 0;
 	}
-	select,
-	input[type='number'],
-	input[type='text'] {
-		width: 100%;
-	}
-	.name {
-		display: flex;
-		flex-direction: column;
-		gap: 3px;
-		font-size: 13px;
-	}
-	.name strong {
+	strong {
 		overflow-wrap: anywhere;
 	}
 	.muted {
 		color: var(--fg-muted);
-	}
-	.off {
-		color: var(--fg-muted);
-	}
-	.off select:disabled {
-		background: var(--bg-panel);
-	}
-	.off .swatch {
-		opacity: 0.4;
 	}
 	.swatch {
 		position: absolute;
@@ -286,8 +172,7 @@
 		border-radius: 2px;
 		pointer-events: none;
 	}
-	.dialog-actions {
-		grid-column: 1 / -1;
-		margin-top: 8px;
+	select:disabled + .swatch {
+		opacity: 0.4;
 	}
 </style>

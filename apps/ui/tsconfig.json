@@ -9,7 +9,8 @@
 		"skipLibCheck": true,
 		"resolveJsonModule": true,
 		"isolatedModules": true,
-		"lib": ["ESNext", "DOM"],
+		"lib": ["ESNext", "DOM", "DOM.Iterable"],
+		"allowJs": true,
 		"types": ["svelte"]
 	},
 	"include": ["src/**/*.ts", "src/**/*.svelte"]

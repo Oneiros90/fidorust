@@ -1,64 +1,57 @@
 <script lang="ts">
-	import { getCloseMenu } from './menuContext';
+	import { getAppSession } from '../app/appContext';
 
 	let {
 		label,
 		shortcut,
 		disabled = false,
-		checkable = false,
-		active = false,
+		checked,
 		title,
-		closeOnClick = true,
 		onclick
 	}: {
 		label: string;
 		shortcut?: string;
 		disabled?: boolean;
-		/** Trailing checkmark (language, theme, …). */
-		checkable?: boolean;
-		active?: boolean;
+		/** Only for an option, which has a mark when it is the current one. */
+		checked?: boolean;
 		title?: string;
-		closeOnClick?: boolean;
 		onclick?: () => void;
 	} = $props();
 
-	const closeMenu = getCloseMenu();
+	const app = getAppSession();
 
-	function handleClick() {
+	function run() {
 		onclick?.();
-		if (closeOnClick) closeMenu();
+		app.ui.closeMenus();
 	}
 </script>
 
 <button
 	type="button"
+	class="menu-item"
 	{disabled}
 	{title}
-	onclick={handleClick}
-	role={checkable ? 'menuitemradio' : 'menuitem'}
-	aria-checked={checkable ? active : undefined}
+	onclick={run}
+	role={checked === undefined ? 'menuitem' : 'menuitemradio'}
+	aria-checked={checked}
 >
-	<span class="lbl">{label}</span>
-	{#if shortcut}<span class="acc">{shortcut}</span>{/if}
-	{#if checkable}
-		<span class="mark" aria-hidden="true">{active ? '✓' : ''}</span>
+	<span class="label">{label}</span>
+	{#if shortcut}
+		<kbd>{shortcut}</kbd>
+	{/if}
+	{#if checked !== undefined}
+		<span class="mark" aria-hidden="true">{checked ? '✓' : ''}</span>
 	{/if}
 </button>
 
 <style>
-	button {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		width: 100%;
-		text-align: left;
-		border: none;
-		background: transparent;
-		padding: 6px 8px;
-		border-radius: 4px;
-		font: inherit;
-		font-size: 13px;
-		color: inherit;
+	button:hover:not(:disabled) {
+		background: var(--bg-panel);
+	}
+	kbd {
+		color: var(--fg-muted);
+		font-size: 11px;
+		font-family: var(--mono);
 	}
 	.mark {
 		width: 14px;
@@ -67,21 +60,5 @@
 		color: var(--accent);
 		font-size: 12px;
 		line-height: 1;
-	}
-	.lbl {
-		flex: 1;
-		min-width: 0;
-	}
-	button:hover:not(:disabled) {
-		background: var(--bg-panel);
-	}
-	button:disabled {
-		opacity: 0.45;
-	}
-	.acc {
-		color: var(--fg-muted);
-		font-size: 11px;
-		font-family: var(--mono);
-		margin-left: auto;
 	}
 </style>

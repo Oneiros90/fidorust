@@ -1,7 +1,7 @@
 import alimentatore from './sample.fcd?raw';
 
-export const EXAMPLES = [
-	{ label: 'Alimentatore per CB', file: 'sample.fcd', fcd: alimentatore }
-] as const;
+export type Example = { label: string; file: string; fcd: string };
 
-export type Example = (typeof EXAMPLES)[number];
+export const EXAMPLES: Example[] = [
+	{ label: 'Alimentatore per CB', file: 'sample.fcd', fcd: alimentatore }
+];

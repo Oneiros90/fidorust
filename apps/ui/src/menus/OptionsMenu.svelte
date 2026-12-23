@@ -1,42 +1,34 @@
 <script lang="ts">
 	import { getAppSession } from '../app/appContext';
-	import type { Locale } from '../i18n';
-	import type { Theme } from '../app/types';
+	import { LOCALES, THEMES } from '../app/settings.svelte';
 	import MenuItem from './MenuItem.svelte';
 	import MenuSubmenu from './MenuSubmenu.svelte';
 
 	const app = getAppSession();
+	const { settings } = app;
 
-	const locales: { id: Locale; labelKey: 'localeItalian' | 'localeEnglish' }[] = [
-		{ id: 'it', labelKey: 'localeItalian' },
-		{ id: 'en', labelKey: 'localeEnglish' }
-	];
-
-	const themes: { id: Theme; labelKey: 'light' | 'dark' | 'white' }[] = [
-		{ id: 'light', labelKey: 'light' },
-		{ id: 'dark', labelKey: 'dark' },
-		{ id: 'white', labelKey: 'white' }
-	];
+	const LOCALE_LABELS = { it: 'localeItalian', en: 'localeEnglish' } as const;
 </script>
 
-<MenuItem label={app.t.projectSettings} onclick={() => app.openProjectSettings()} />
+<MenuItem
+	label={app.t.projectSettings}
+	onclick={() => app.dialogs.open({ kind: 'projectSettings', section: 'general' })}
+/>
 <MenuSubmenu label={app.t.language}>
-	{#each locales as loc (loc.id)}
+	{#each LOCALES as locale (locale)}
 		<MenuItem
-			label={app.t[loc.labelKey]}
-			checkable
-			active={app.locale === loc.id}
-			onclick={() => app.setLocale(loc.id)}
+			label={app.t[LOCALE_LABELS[locale]]}
+			checked={settings.locale === locale}
+			onclick={() => app.setLocale(locale)}
 		/>
 	{/each}
 </MenuSubmenu>
 <MenuSubmenu label={app.t.theme}>
-	{#each themes as th (th.id)}
+	{#each THEMES as theme (theme)}
 		<MenuItem
-			label={app.t[th.labelKey]}
-			checkable
-			active={app.theme === th.id}
-			onclick={() => app.setTheme(th.id)}
+			label={app.t[theme]}
+			checked={settings.theme === theme}
+			onclick={() => app.setTheme(theme)}
 		/>
 	{/each}
 </MenuSubmenu>

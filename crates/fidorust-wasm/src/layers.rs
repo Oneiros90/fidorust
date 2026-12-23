@@ -1,60 +1,47 @@
-//! Layer CRUD helpers used by the WASM façade.
+//! Layers of the project, by index.
 
-use std::str::FromStr;
+use wasm_bindgen::prelude::*;
 
-use crate::json::to_json;
-use crate::App;
+use crate::{to_json, App};
 
-enum DeleteLayerMode {
-    Objects,
-    Move,
-}
-
-impl FromStr for DeleteLayerMode {
-    type Err = ();
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Ok(match s {
-            "move" => Self::Move,
-            "objects" => Self::Objects,
-            _ => Self::Objects,
-        })
+#[wasm_bindgen]
+impl App {
+    pub fn layers_json(&self) -> String {
+        to_json(&self.editor.doc().layers)
     }
-}
 
-pub(crate) fn set_layer_show(app: &mut App, n: u8, show: bool) {
-    let _ = app.editor.set_layer_show(n as usize, show);
-}
+    /// Layer of what is drawn from now on, and of the selection.
+    pub fn set_layer(&mut self, n: u8) {
+        self.editor.set_layer(n);
+    }
 
-pub(crate) fn set_layer_name(app: &mut App, n: u8, name: &str) {
-    app.editor.set_layer_name(n as usize, name.to_string());
-}
+    pub fn set_layer_show(&mut self, n: usize, show: bool) {
+        self.editor.set_layer_show(n, show);
+    }
 
-pub(crate) fn set_layer_color(app: &mut App, n: u8, r: u8, g: u8, b: u8, a: u8) {
-    let _ = app.editor.set_layer_color(n as usize, [r, g, b, a]);
-}
+    pub fn set_layer_name(&mut self, n: usize, name: &str) {
+        self.editor.set_layer_name(n, name.to_string());
+    }
 
-pub(crate) fn add_layer(app: &mut App) {
-    let _ = app.editor.add_layer();
-}
+    pub fn set_layer_color(&mut self, n: usize, r: u8, g: u8, b: u8, a: u8) {
+        self.editor.set_layer_color(n, [r, g, b, a]);
+    }
 
-/// `mode` is `"objects"` (delete primitives) or `"move"` (relocate to `move_to`).
-pub(crate) fn delete_layer(app: &mut App, n: u8, mode: &str, move_to: u8) {
-    let dest = match mode.parse().unwrap_or(DeleteLayerMode::Objects) {
-        DeleteLayerMode::Move => Some(move_to as usize),
-        DeleteLayerMode::Objects => None,
-    };
-    let _ = app.editor.delete_layer(n as usize, dest);
-}
+    pub fn add_layer(&mut self) {
+        self.editor.add_layer();
+    }
 
-pub(crate) fn reorder_layer(app: &mut App, from: u8, to: u8) {
-    let _ = app.editor.reorder_layer(from as usize, to as usize);
-}
+    /// What is on the layer moves to `move_to`, or is deleted without one.
+    pub fn delete_layer(&mut self, n: usize, move_to: Option<usize>) {
+        self.editor.delete_layer(n, move_to);
+    }
 
-pub(crate) fn layer_object_count(app: &App, n: u8) -> u32 {
-    app.editor.layer_object_count(n as usize) as u32
-}
+    pub fn reorder_layer(&mut self, from: usize, to: usize) {
+        self.editor.reorder_layer(from, to);
+    }
 
-pub(crate) fn layers_json(app: &App) -> String {
-    to_json(&app.editor.doc().layers, "{}")
+    /// Number of primitives on the layer, on every sheet.
+    pub fn layer_object_count(&self, n: usize) -> usize {
+        self.editor.layer_object_count(n)
+    }
 }

@@ -1,73 +1,29 @@
 <script lang="ts">
 	import ColorPicker, { ChromeVariant, type RgbaColor } from 'svelte-awesome-color-picker';
 	import { getAppSession } from '../app/appContext';
+	import type { Rgba } from '../lib/color';
+	import { clamp } from '../lib/num';
 	import LayerColorInput from './LayerColorInput.svelte';
 
 	let {
-		index = 0,
 		color,
 		label,
-		onChange
+		onChange,
+		onOpen
 	}: {
-		index?: number;
-		color: number[];
+		color: Rgba;
 		label: string;
-		onChange?: (color: [number, number, number, number]) => void;
+		onChange: (color: Rgba) => void;
+		onOpen?: () => void;
 	} = $props();
 
 	const app = getAppSession();
 	const components = { ...ChromeVariant, input: LayerColorInput };
-
-	function toRgba(c: number[]): RgbaColor {
-		return {
-			r: c[0] ?? 0,
-			g: c[1] ?? 0,
-			b: c[2] ?? 0,
-			a: (c[3] ?? 255) / 255
-		};
-	}
-
-	let rgb = $state.raw<RgbaColor>({ r: 0, g: 0, b: 0, a: 1 });
+	/** What the picker works on: it would lose precision through the four bytes of `color`. */
+	let picked = $state.raw<RgbaColor>({ r: 0, g: 0, b: 0, a: 1 });
 	let isOpen = $state(false);
 
-	function setOpen(open: boolean) {
-		isOpen = open;
-		if (open && !onChange) app.setLayer(index);
-	}
-
-	$effect.pre(() => {
-		if (!isOpen) rgb = toRgba(color);
-	});
-
-	$effect(() => {
-		if (!isOpen) return;
-		const onKey = (e: KeyboardEvent) => {
-			if (e.key === 'Escape') e.stopImmediatePropagation();
-		};
-		window.addEventListener('keydown', onKey, true);
-		return () => window.removeEventListener('keydown', onKey, true);
-	});
-
-	function commit(next: RgbaColor | null) {
-		if (!next) return;
-		const r = Math.round(next.r);
-		const g = Math.round(next.g);
-		const b = Math.round(next.b);
-		const a = Math.round(Math.max(0, Math.min(1, next.a ?? 1)) * 255);
-		const cur = color;
-		if (
-			r === (cur[0] ?? 0) &&
-			g === (cur[1] ?? 0) &&
-			b === (cur[2] ?? 0) &&
-			a === (cur[3] ?? 255)
-		) {
-			return;
-		}
-		if (onChange) onChange([r, g, b, a]);
-		else app.setLayerColor(index, r, g, b, a);
-	}
-
-	let texts = $derived({
+	const texts = $derived({
 		label: {
 			h: app.t.colorHue,
 			s: app.t.colorSat,
@@ -79,27 +35,46 @@
 			hex: app.t.colorHex,
 			withoutColor: app.t.layer
 		},
-		color: {
-			rgb: 'RGB',
-			hsv: 'HSV',
-			hex: 'HEX'
-		},
+		color: { rgb: 'RGB', hsv: 'HSV', hex: 'HEX' },
 		changeTo: app.t.colorChangeTo
 	});
+
+	$effect.pre(() => {
+		if (isOpen) return;
+		const [r, g, b, a] = color;
+		picked = { r, g, b, a: a / 255 };
+	});
+
+	function setOpen(open: boolean) {
+		isOpen = open;
+		if (open) onOpen?.();
+	}
+
+	function onInput({ rgb }: { rgb: RgbaColor | null }) {
+		if (!rgb) return;
+		const { r, g, b, a } = rgb;
+		const next = [r, g, b, clamp(a, 0, 1) * 255].map(Math.round) as Rgba;
+		if (next.some((value, i) => value !== color[i])) onChange(next);
+	}
+
+	/** Escape closes the picker, and not the dialog that it is in. */
+	function onkeydowncapture(e: KeyboardEvent) {
+		if (isOpen && e.key === 'Escape') e.stopImmediatePropagation();
+	}
 </script>
+
+<svelte:window {onkeydowncapture} />
 
 <div class="picker">
 	<ColorPicker
-		bind:rgb
+		bind:rgb={picked}
 		bind:isOpen={() => isOpen, setOpen}
 		{components}
 		{label}
 		{texts}
-		isAlpha
 		sliderDirection="horizontal"
-		position="responsive"
 		textInputModes={['hex', 'rgb']}
-		onInput={(e) => commit(e.rgb)}
+		{onInput}
 	/>
 </div>
 
@@ -107,8 +82,7 @@
 	.picker {
 		flex-shrink: 0;
 		display: flex;
-		--input-size: var(--cp-input-size, 22px);
-		--picker-width: 228px;
+		--input-size: 22px;
 		--picker-height: 128px;
 		--slider-width: 12px;
 		--picker-indicator-size: 10px;
@@ -119,44 +93,30 @@
 		--cp-text-color: var(--fg);
 		--cp-input-color: var(--bg-panel);
 		--cp-button-hover-color: color-mix(in srgb, var(--accent) 18%, transparent);
-		--alpha-grid-bg:
-			linear-gradient(
-					45deg,
-					color-mix(in srgb, var(--fg) 14%, transparent) 25%,
-					transparent 25%,
-					transparent 75%,
-					color-mix(in srgb, var(--fg) 14%, transparent) 75%
-				)
-				0 0 / 8px 8px,
-			linear-gradient(
-					45deg,
-					color-mix(in srgb, var(--fg) 14%, transparent) 25%,
-					transparent 25%,
-					transparent 75%,
-					color-mix(in srgb, var(--fg) 14%, transparent) 75%
-				)
-				4px 4px / 8px 8px,
-			var(--bg-menu);
+		--checker-dark: color-mix(in srgb, var(--fg) 14%, transparent);
+		--checker: linear-gradient(
+			45deg,
+			var(--checker-dark) 25%,
+			transparent 25%,
+			transparent 75%,
+			var(--checker-dark) 75%
+		);
+		--alpha-grid-bg: var(--checker) 0 0 / 8px 8px, var(--checker) 4px 4px / 8px 8px, var(--bg-menu);
 	}
 	.picker :global(.color-picker),
 	.picker :global(.a) {
 		--alpha-grid-bg: inherit;
 		display: inline-flex;
 	}
-	.picker :global(input[type='color']) {
-		cursor: pointer;
-	}
 	.picker :global(.wrapper) {
+		--picker-width: 228px;
+		--text-input-margin: 6px 8px 8px;
 		box-shadow: var(--shadow);
 		font-family: var(--font);
 		font-size: 12px;
 		margin: 0;
 		border-radius: var(--radius);
-		--picker-width: 228px;
-		--picker-height: 128px;
-		--text-input-margin: 6px 8px 8px;
 		overflow: hidden;
-		z-index: var(--picker-z-index);
 	}
 	.picker :global(.h),
 	.picker :global(.a) {

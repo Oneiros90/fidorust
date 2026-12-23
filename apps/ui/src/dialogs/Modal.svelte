@@ -1,15 +1,13 @@
+<!-- Escape closes the dialog. Enter confirms it, unless it presses one of its buttons. -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { getAppSession } from '../app/appContext';
+	import { pressesButton } from '../app/shortcuts';
 
 	let {
 		title,
-		titleId,
-		labelledBy,
 		closable = false,
-		closeLabel,
-		onClose,
 		onSubmit,
-		ignoreEnterOnButton = true,
 		maxWidth = '720px',
 		maxHeight = '80vh',
 		overflow = 'auto',
@@ -17,59 +15,58 @@
 		actions
 	}: {
 		title?: string;
-		titleId?: string;
-		labelledBy?: string;
+		/** With a button to close it next to the title. */
 		closable?: boolean;
-		closeLabel?: string;
-		onClose?: () => void;
 		onSubmit?: () => void;
-		ignoreEnterOnButton?: boolean;
 		maxWidth?: string;
 		maxHeight?: string;
 		overflow?: string;
 		children: Snippet;
+		/** Buttons at the bottom. */
 		actions?: Snippet;
 	} = $props();
 
-	const labelId = $derived(titleId ?? labelledBy);
+	const app = getAppSession();
+	const titleId = $props.id();
+	let card: HTMLElement;
 
-	function onKey(e: KeyboardEvent) {
-		if (e.key === 'Escape' && onClose) {
+	function onkeydown(e: KeyboardEvent) {
+		if (e.key === 'Escape') {
 			e.preventDefault();
-			onClose();
-			return;
-		}
-		if (e.key === 'Enter' && onSubmit) {
-			if (ignoreEnterOnButton && e.target instanceof HTMLButtonElement) return;
+			app.dialogs.close();
+		} else if (e.key === 'Enter' && onSubmit) {
+			if (card.contains(e.target as Node) && pressesButton(e)) return;
 			e.preventDefault();
 			onSubmit();
 		}
 	}
 </script>
 
-<svelte:window onkeydown={onClose || onSubmit ? onKey : undefined} />
+<svelte:window {onkeydown} />
 
-<div class="modal" role="dialog" aria-modal="true" aria-labelledby={labelId}>
+<div class="modal" role="dialog" aria-modal="true" aria-labelledby={title && titleId}>
 	<div
 		class="card"
-		style:--card-max={maxWidth}
-		style:--card-max-h={maxHeight}
-		style:--card-overflow={overflow}
+		bind:this={card}
+		style:max-width={maxWidth}
+		style:width="min({maxWidth}, 92vw)"
+		style:max-height={maxHeight}
+		style:overflow
 	>
 		{#if title}
-			{#if closable}
-				<div class="card-head">
-					<h2 id={titleId}>{title}</h2>
-					<button type="button" class="card-close" onclick={onClose} aria-label={closeLabel}>
+			<div class="head" class:closable>
+				<h2 id={titleId}>{title}</h2>
+				{#if closable}
+					<button type="button" onclick={app.dialogs.close} aria-label={app.t.close}>
 						<span aria-hidden="true">×</span>
 					</button>
-				</div>
-			{:else}
-				<h2 id={titleId} class="dialog-title">{title}</h2>
-			{/if}
+				{/if}
+			</div>
 		{/if}
 		{@render children()}
-		{@render actions?.()}
+		{#if actions}
+			<div class="dialog-actions">{@render actions()}</div>
+		{/if}
 	</div>
 </div>
 
@@ -86,22 +83,25 @@
 		background: var(--bg-menu);
 		padding: 20px;
 		border-radius: 12px;
-		max-width: var(--card-max);
-		width: min(var(--card-max), 92vw);
-		max-height: var(--card-max-h);
-		overflow: var(--card-overflow);
 		box-shadow: var(--shadow);
 	}
-	.card-head {
+	.head {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
+		margin-bottom: 12px;
 	}
-	.card-head h2 {
+	h2 {
 		margin: 0;
+		font-size: 15px;
+		font-weight: 600;
 	}
-	.card-close {
+	.closable h2 {
+		font-size: 1.5em;
+		font-weight: bold;
+	}
+	.head button {
 		width: 28px;
 		height: 28px;
 		padding: 0;

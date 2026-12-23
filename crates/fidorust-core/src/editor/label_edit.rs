@@ -1,19 +1,18 @@
 //! Labels on the sheet: naming the selected object, and the lines that show what they name.
 
-use super::history::HistoryOp;
+use super::history::SheetSnap;
 use super::{Editor, TextEditSession};
 use crate::consts::{COMPONENT_MAX_DEPTH, LABEL_GAP};
 use crate::geom::Point;
 use crate::hit::primitive_selectable;
-use crate::labels::{label_of, label_ties, object_name, LabelIds, LabelTie};
+use crate::labels::{label_of, label_ties, LabelIds, LabelTie};
 use crate::library::{expanded_aabb, labelled_parts};
-use crate::primitive::{Primitive, Text};
-use crate::properties::{PropField, PropFieldKind, PropFieldValue, PropFormField};
+use crate::primitive::Primitive;
 
 /// A label being typed for the first time. It enters the history only when it is confirmed.
 #[derive(Clone, Debug)]
 pub(super) struct NewLabel {
-    before: HistoryOp,
+    before: SheetSnap,
     object: usize,
 }
 
@@ -26,7 +25,7 @@ pub struct LabelLine {
 
 impl Editor {
     fn rename_target(&self) -> Option<usize> {
-        let &[index] = self.selected.as_slice() else {
+        let &[index] = self.view.selected.as_slice() else {
             return None;
         };
         let p = self.doc.primitives.get(index)?;
@@ -44,48 +43,40 @@ impl Editor {
     pub fn begin_label_edit(&mut self) -> Option<TextEditSession> {
         let object = self.rename_target()?;
         if !self.doc.primitives[object].is_nameable() {
-            return self.begin_text_edit_index(object);
+            return self.begin_text_edit(object);
         }
         if let Some(label) = label_of(&self.doc.primitives, object) {
-            return self.begin_text_edit_index(label);
+            return self.begin_text_edit(label);
         }
         let before = self.capture_sheet();
         let id = LabelIds::after(&self.doc.primitives).fresh();
         let bb = expanded_aabb(&self.doc.primitives[object], &self.libs);
-        let style = self.doc.defaults.text.clone();
+        let text_height = self.doc.defaults.text.sy;
+        let pos = Point::new(
+            bb.max.x + LABEL_GAP,
+            (bb.min.y + bb.max.y - text_height).div_euclid(2),
+        );
+        let mut label = self.new_text(pos, String::new());
+        label.set_label_id(Some(id));
         self.doc.primitives[object].set_label_id(Some(id));
-        let label = self.doc.insert(Primitive::Text(Text {
-            pos: Point::new(
-                bb.max.x + LABEL_GAP,
-                (bb.min.y + bb.max.y - style.sy).div_euclid(2),
-            ),
-            sy: style.sy,
-            sx: style.sx,
-            angle: 0,
-            style: style.style,
-            layer: self.layer,
-            font: style.font,
-            text: String::new(),
-            simple: false,
-            label_id: Some(id),
-        }));
+        let label = self.doc.insert(label);
         self.new_label = Some(NewLabel { before, object });
-        self.begin_text_edit_index(label)
+        self.begin_text_edit(label)
     }
 
     /// End the edit of a new label: keep it as one undo step, or leave no trace of it when it
     /// has no text.
     pub(super) fn settle_new_label(&mut self, new: NewLabel, label: usize, text: String) {
         if text.trim().is_empty() {
-            self.apply_op(new.before);
-            self.selected = vec![new.object];
+            self.restore_sheet(new.before);
+            self.view.selected = vec![new.object];
             return;
         }
         if let Some(Primitive::Text(t)) = self.doc.primitives.get_mut(label) {
             t.text = text;
         }
-        self.push_undo_op(new.before);
-        self.selected = vec![label];
+        self.push_undo_sheet(new.before);
+        self.view.selected = vec![label];
     }
 
     /// Show the lines of every label, those inside components included, and not only of the
@@ -144,33 +135,6 @@ impl Editor {
                 x.clamp(label.min.x as f32, label.max.x as f32),
                 y.clamp(label.min.y as f32, label.max.y as f32),
             ),
-        })
-    }
-
-    /// Name of the selection, read from the labels; an empty string when there is none. `None`
-    /// when the selection has something that cannot be named.
-    pub(super) fn name_field(&self) -> Option<PropFormField> {
-        let prims = &self.doc.primitives;
-        let mut names = Vec::new();
-        for &i in &self.selected {
-            if !prims.get(i)?.is_nameable() {
-                return None;
-            }
-            names.push(object_name(prims, i).unwrap_or(""));
-        }
-        let first = *names.first()?;
-        let value = if names.iter().all(|n| *n == first) {
-            PropFieldValue::String {
-                value: first.to_string(),
-            }
-        } else {
-            PropFieldValue::Unset
-        };
-        Some(PropFormField {
-            id: PropField::Name,
-            kind: PropFieldKind::String,
-            value,
-            read_only: true,
         })
     }
 }

@@ -1,0 +1,54 @@
+name: Set up
+description: Rust, wasm-pack, Node.js and the dependencies of the interface
+
+inputs:
+  desktop:
+    description: Whether the desktop app, which is part of the Rust workspace, has to compile too
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Install the libraries of Tauri
+      if: inputs.desktop == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y \
+          pkg-config \
+          libglib2.0-dev \
+          libgtk-3-dev \
+          libwebkit2gtk-4.1-dev \
+          libayatana-appindicator3-dev \
+          librsvg2-dev
+
+    - name: Create the folder that the desktop app embeds
+      if: inputs.desktop == 'true'
+      shell: bash
+      run: mkdir -p apps/ui/dist
+
+    - name: Install Rust
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: wasm32-unknown-unknown
+        components: rustfmt, clippy
+
+    - name: Cache Rust
+      uses: Swatinem/rust-cache@v2
+
+    - name: Install wasm-pack
+      uses: taiki-e/install-action@v2
+      with:
+        tool: wasm-pack
+
+    - name: Install Node.js
+      uses: actions/setup-node@v6
+      with:
+        node-version-file: .nvmrc
+        cache: npm
+        cache-dependency-path: apps/ui/package-lock.json
+
+    - name: Install the dependencies of the interface
+      shell: bash
+      working-directory: apps/ui
+      run: npm ci

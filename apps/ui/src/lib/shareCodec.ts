@@ -1,43 +1,23 @@
-function bytesToBase64(bytes: Uint8Array): string {
-	let binary = '';
-	const chunk = 0x8000;
-	for (let i = 0; i < bytes.length; i += chunk) {
-		binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-	}
-	return btoa(binary);
-}
+import { fromBase64, toBase64 } from './bytes';
 
-function base64ToBytes(b64: string): Uint8Array {
-	const binary = atob(b64);
-	const bytes = new Uint8Array(binary.length);
-	for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-	return bytes;
-}
+const FORMAT = 'deflate-raw';
 
-async function streamToBytes(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
-	return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
+/** Compressed, so that a drawing fits in a link. */
 export async function encodeProject(fcd: string): Promise<string> {
-	const stream = new Blob([fcd]).stream().pipeThrough(new CompressionStream('deflate-raw'));
-	return bytesToBase64(await streamToBytes(stream));
+	const stream = new Blob([fcd]).stream().pipeThrough(new CompressionStream(FORMAT));
+	return toBase64(new Uint8Array(await new Response(stream).arrayBuffer()));
 }
 
-export async function decodeProject(data: string): Promise<string> {
-	const raw = base64ToBytes(data);
-	const bytes = new Uint8Array(raw.byteLength);
-	bytes.set(raw);
-	const stream = new Blob([bytes.buffer])
-		.stream()
-		.pipeThrough(new DecompressionStream('deflate-raw'));
-	return new TextDecoder().decode(await streamToBytes(stream));
+export function decodeProject(encoded: string): Promise<string> {
+	const stream = new Blob([fromBase64(encoded)]).stream();
+	return new Response(stream.pipeThrough(new DecompressionStream(FORMAT))).text();
 }
 
 export function shareUrl(encoded: string): string {
-	const path = window.location.pathname || '/';
-	return `${window.location.origin}${path}?project=${encodeURIComponent(encoded)}`;
+	const { origin, pathname } = window.location;
+	return `${origin}${pathname}?project=${encodeURIComponent(encoded)}`;
 }
 
 export function looksLikeFcd(text: string): boolean {
-	return text.includes('FIDOCAD') || text.includes('LI ') || text.includes('MC ');
+	return ['FIDOCAD', 'LI ', 'MC '].some((mark) => text.includes(mark));
 }

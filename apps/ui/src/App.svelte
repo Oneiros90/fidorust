@@ -1,108 +1,82 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { AppSession } from './app/appSession.svelte';
 	import { setAppSession } from './app/appContext';
-	import { listenAltKey } from './app/altKey';
+	import { AppSession } from './app/appSession.svelte';
 	import SheetPane from './canvas/SheetPane.svelte';
-	import AppOverlays from './chrome/AppOverlays.svelte';
+	import SheetSplitter from './canvas/SheetSplitter.svelte';
+	import ComponentEditBar from './chrome/ComponentEditBar.svelte';
+	import FilePickers from './chrome/FilePickers.svelte';
 	import MenuBar from './chrome/MenuBar.svelte';
+	import RightSidebar from './chrome/RightSidebar.svelte';
 	import StatusBar from './chrome/StatusBar.svelte';
 	import ToolSidebar from './chrome/ToolSidebar.svelte';
-	import RightSidebar from './chrome/RightSidebar.svelte';
-	import { syncDesktopTitle } from './lib/desktopFiles';
+	import { setWindowTitle } from './desktop/files';
+	import CurrentDialog from './dialogs/CurrentDialog.svelte';
+	import ComponentGhost from './library/ComponentGhost.svelte';
+	import ContextMenu from './menus/ContextMenu.svelte';
+	import Scrim from './menus/Scrim.svelte';
 
 	const app = new AppSession();
 	setAppSession(app);
-
-	let stage: HTMLDivElement | undefined;
+	const { files, library, pro, sheets, ui } = app;
 
 	onMount(() => {
-		void app.init();
-		return listenAltKey(app);
+		app.start();
+		return app.heldKeys.listen();
 	});
 
 	$effect(() => {
-		const title = app.windowTitle;
-		document.title = title;
-		void syncDesktopTitle(title);
+		document.title = files.title;
+		setWindowTitle(files.title);
 	});
-
-	function bindStage(node: HTMLDivElement) {
-		stage = node;
-		return () => {
-			if (stage === node) stage = undefined;
-		};
-	}
-
-	function onSplitterDown(e: PointerEvent) {
-		if (!stage) return;
-		e.preventDefault();
-		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-		const rect = stage.getBoundingClientRect();
-		const move = (ev: PointerEvent) => {
-			if (rect.width <= 0) return;
-			app.splitRatio = Math.min(0.8, Math.max(0.2, (ev.clientX - rect.left) / rect.width));
-			app.schedulePersist();
-		};
-		const up = () => {
-			(e.currentTarget as HTMLElement).removeEventListener('pointermove', move);
-			(e.currentTarget as HTMLElement).removeEventListener('pointerup', up);
-		};
-		(e.currentTarget as HTMLElement).addEventListener('pointermove', move);
-		(e.currentTarget as HTMLElement).addEventListener('pointerup', up);
-	}
 </script>
 
-<svelte:window onkeydown={app.onKey} />
+<svelte:window onkeydown={app.onKeyDown} />
 <svelte:document
-	ondragover={app.onDragOver}
-	ondrop={app.onDropFile}
+	ondragover={files.onDragOver}
+	ondrop={files.onDrop}
 	oncontextmenu={(e) => e.preventDefault()}
 />
 
-<div class="shell">
+<div class="app">
 	<MenuBar />
 	{#if app.status.editing_component}
-		<div class="prefab-bar">
-			<button type="button" class="primary" onclick={app.saveComponentEdit}
-				>{app.t.saveComponent}</button
-			>
-			<button type="button" onclick={app.cancelComponentEdit}>{app.t.cancelComponentEdit}</button>
-			<span
-				>{app.t.editingComponent}: {app.status.editing_component_name ??
-					app.status.editing_component}</span
-			>
-		</div>
+		<ComponentEditBar />
 	{/if}
 	<div class="body">
 		<ToolSidebar />
-		<div class="center">
-			<div class="stage" {@attach bindStage}>
-				<div class="pane-slot" style:flex={`${app.status.split ? app.splitRatio : 1} 1 0`}>
-					<SheetPane pane={0} />
-				</div>
+		<main>
+			<div class="panes">
 				{#if app.status.split}
-					<div
-						class="splitter"
-						role="separator"
-						aria-orientation="vertical"
-						aria-label={app.t.dualSheet}
-						onpointerdown={onSplitterDown}
-					></div>
-					<div class="pane-slot" style:flex={`${1 - app.splitRatio} 1 0`}>
-						<SheetPane pane={1} />
-					</div>
+					<SheetPane pane={0} share={sheets.splitRatio} />
+					<SheetSplitter />
+					<SheetPane pane={1} share={1 - sheets.splitRatio} />
+				{:else}
+					<SheetPane pane={0} />
 				{/if}
 			</div>
 			<StatusBar />
-		</div>
+		</main>
 		<RightSidebar />
 	</div>
 </div>
-<AppOverlays />
+
+<FilePickers />
+{#if library.drag.ghost}
+	<ComponentGhost {...library.drag.ghost} />
+{/if}
+{#if ui.contextMenu}
+	<ContextMenu menu={ui.contextMenu} />
+{:else if ui.menu}
+	<Scrim z="var(--z-scrim)" />
+{/if}
+<CurrentDialog />
+{#if pro.overlay}
+	<div {@attach pro.mountOverlay}></div>
+{/if}
 
 <style>
-	.shell {
+	.app {
 		display: flex;
 		flex-direction: column;
 		height: 100%;
@@ -112,48 +86,16 @@
 		display: flex;
 		min-height: 0;
 	}
-	.center {
+	main {
 		flex: 1;
 		display: flex;
 		flex-direction: column;
 		min-width: 0;
 		min-height: 0;
 	}
-	.stage {
-		position: relative;
+	.panes {
 		flex: 1;
 		display: flex;
-		min-width: 0;
 		min-height: 0;
-	}
-	.pane-slot {
-		min-width: 0;
-		min-height: 0;
-		display: flex;
-		flex-direction: column;
-	}
-	.splitter {
-		flex: 0 0 6px;
-		cursor: col-resize;
-		background: var(--border);
-	}
-	.splitter:hover {
-		background: var(--accent);
-	}
-	.prefab-bar {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		padding: 6px 10px;
-		background: color-mix(in srgb, var(--accent) 16%, var(--bg-menu));
-		border-bottom: 1px solid var(--border);
-		font-size: 13px;
-	}
-	.prefab-bar span {
-		margin-left: 4px;
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
 	}
 </style>

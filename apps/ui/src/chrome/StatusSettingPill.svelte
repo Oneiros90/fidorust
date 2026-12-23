@@ -1,81 +1,62 @@
+<!-- A pitch of the sheet, with its fields in a balloon. -->
 <script lang="ts">
-	import { formatLuAsMm } from '../lib/constants';
+	import { getAppSession } from '../app/appContext';
 	import { clampInt } from '../lib/num';
+	import { formatLuAsMm } from '../lib/units';
 
 	let {
 		label,
 		x,
 		y,
+		max,
 		enabled,
 		enabledLabel,
-		offLabel,
-		min,
-		max,
-		onX,
-		onY,
-		onEnabled
+		onChange,
+		onEnable
 	}: {
 		label: string;
+		/** LU. */
 		x: number;
 		y: number;
+		max: number;
 		enabled: boolean;
 		enabledLabel: string;
-		offLabel: string;
-		min: number;
-		max: number;
-		onX: (v: number) => void;
-		onY: (v: number) => void;
-		onEnabled: (v: boolean) => void;
+		onChange: (x: number, y: number) => void;
+		onEnable: (on: boolean) => void;
 	} = $props();
 
-	const text = $derived(`${label} ${x}×${y}${enabled ? '' : ` ${offLabel}`}`);
-
-	function commit(raw: string, apply: (v: number) => void) {
-		const n = Number(raw);
-		if (raw === '' || !Number.isFinite(n)) return;
-		apply(clampInt(n, min, max));
-	}
+	const app = getAppSession();
+	const text = $derived(`${label} ${x}×${y}${enabled ? '' : ` ${app.t.statusOff}`}`);
 </script>
 
-<div class="wrap">
-	<button type="button" class={['pill', { off: !enabled }]} aria-haspopup="true" aria-label={text}>
-		{text}
-	</button>
+{#snippet pitch(axis: string, value: number, set: (value: number) => void)}
+	<label>
+		<span class="axis">{axis}</span>
+		<input
+			type="number"
+			min="1"
+			{max}
+			step="1"
+			{value}
+			oninput={({ currentTarget: { valueAsNumber } }) => {
+				if (!Number.isNaN(valueAsNumber)) set(clampInt(valueAsNumber, 1, max));
+			}}
+		/>
+		<span class="mm">{formatLuAsMm(value)}</span>
+	</label>
+{/snippet}
+
+<div class="setting">
+	<button type="button" class={{ off: !enabled }} aria-haspopup="true">{text}</button>
 	<div class="flyout">
 		<div class="balloon" role="group" aria-label={label}>
-			<div class="row">
-				<label>
-					<span class="axis">X</span>
-					<input
-						type="number"
-						{min}
-						{max}
-						step="1"
-						value={x}
-						oninput={(e) => commit(e.currentTarget.value, onX)}
-					/>
-				</label>
-				<span class="mm">{formatLuAsMm(x)}</span>
-			</div>
-			<div class="row">
-				<label>
-					<span class="axis">Y</span>
-					<input
-						type="number"
-						{min}
-						{max}
-						step="1"
-						value={y}
-						oninput={(e) => commit(e.currentTarget.value, onY)}
-					/>
-				</label>
-				<span class="mm">{formatLuAsMm(y)}</span>
-			</div>
-			<label class="chk">
+			{@render pitch('X', x, (next) => onChange(next, y))}
+			{@render pitch('Y', y, (next) => onChange(x, next))}
+			<label class="enable">
 				<input
 					type="checkbox"
 					checked={enabled}
-					onchange={(e) => onEnabled(e.currentTarget.checked)}
+					onchange={(e) => onEnable(e.currentTarget.checked)}
 				/>
 				{enabledLabel}
 			</label>
@@ -84,36 +65,25 @@
 </div>
 
 <style>
-	.wrap {
+	.setting {
 		position: relative;
 	}
-	.wrap:hover,
-	.wrap:focus-within {
-		z-index: var(--z-flyout);
-	}
-	.pill {
+	button {
 		font: inherit;
-		font-size: inherit;
 		line-height: 1.4;
 		padding: 0 7px;
-		border: 1px solid var(--border);
 		border-radius: 999px;
 		background: transparent;
 		color: inherit;
-		white-space: nowrap;
 	}
-	.pill.off {
+	.off {
 		opacity: 0.65;
 	}
-	.wrap:hover .pill,
-	.wrap:focus-within .pill {
+	.setting:hover > button,
+	.setting:focus-within > button {
 		border-color: var(--accent);
 		color: var(--fg);
 		opacity: 1;
-	}
-	.pill:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 1px;
 	}
 	.flyout {
 		display: none;
@@ -123,11 +93,12 @@
 		transform: translateX(-50%);
 		padding-bottom: 6px;
 	}
-	.wrap:hover .flyout,
-	.wrap:focus-within .flyout {
+	.setting:hover > .flyout,
+	.setting:focus-within > .flyout {
 		display: block;
 	}
 	.balloon {
+		position: relative;
 		display: flex;
 		flex-direction: column;
 		gap: 3px;
@@ -140,8 +111,6 @@
 		font-family: var(--font);
 		font-size: 11px;
 		line-height: 1.2;
-		white-space: nowrap;
-		position: relative;
 	}
 	.balloon::after {
 		content: '';
@@ -155,57 +124,44 @@
 		border-bottom: 1px solid var(--border);
 		transform: translateX(-50%) rotate(45deg);
 	}
-	.row,
-	.chk {
+	label {
 		display: flex;
 		align-items: center;
 		gap: 5px;
-		margin: 0;
 	}
-	.row label {
-		display: flex;
-		align-items: center;
-		gap: 5px;
-		margin: 0;
-		cursor: pointer;
-	}
-	.axis {
-		width: 8px;
-		font-family: var(--mono);
-		font-size: 11px;
-		color: var(--fg-muted);
-		cursor: default;
-	}
-	.balloon input[type='number'] {
-		width: 56px;
-		padding: 1px 2px 1px 4px;
-		font-family: var(--mono);
-		font-size: 11px;
-		line-height: 1.3;
-		border-radius: 4px;
-	}
-	.balloon input[type='number']::-webkit-inner-spin-button,
-	.balloon input[type='number']::-webkit-outer-spin-button {
-		opacity: 1;
-		display: block;
-		height: 1.35em;
-		cursor: pointer;
-	}
-	.mm {
-		min-width: 4.6em;
-		font-family: var(--mono);
-		font-size: 10px;
-		color: var(--fg-muted);
-		cursor: default;
-		pointer-events: none;
-		user-select: none;
-	}
-	.chk {
+	.enable {
 		padding-top: 1px;
 		color: var(--fg-muted);
 		cursor: pointer;
 	}
-	.balloon input[type='checkbox'] {
+	.axis,
+	.mm,
+	input[type='number'] {
+		font-family: var(--mono);
+		font-size: 11px;
+	}
+	.axis,
+	.mm {
+		color: var(--fg-muted);
+		cursor: default;
+	}
+	.mm {
+		min-width: 4.6em;
+		font-size: 10px;
+	}
+	input[type='number'] {
+		width: 56px;
+		padding: 1px 2px 1px 4px;
+		line-height: 1.3;
+		border-radius: 4px;
+	}
+	/* Always shown: the balloon has no room to spare for them to come and go. */
+	input[type='number']::-webkit-inner-spin-button,
+	input[type='number']::-webkit-outer-spin-button {
+		opacity: 1;
+		height: 1.35em;
+	}
+	input[type='checkbox'] {
 		margin: 0;
 		accent-color: var(--accent);
 	}

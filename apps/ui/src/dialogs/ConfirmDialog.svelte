@@ -1,30 +1,19 @@
 <script lang="ts">
 	import { getAppSession } from '../app/appContext';
+	import type { Confirm } from '../app/dialogs.svelte';
 	import Modal from './Modal.svelte';
 
+	let { title, body, action, danger = false, onConfirm }: Confirm = $props();
+
 	const app = getAppSession();
+
+	const confirm = () => app.dialogs.finish(onConfirm);
 </script>
 
-<Modal
-	title={app.t.unsavedTitle}
-	titleId="discard-title"
-	maxWidth="420px"
-	onClose={app.cancelDiscard}
-	onSubmit={app.acceptDiscard}
-	ignoreEnterOnButton={false}
->
-	<p>{app.t.discardChanges}</p>
+<Modal {title} maxWidth="420px" onSubmit={confirm}>
+	<p class="dialog-text">{body}</p>
 	{#snippet actions()}
-		<div class="dialog-actions">
-			<button type="button" class="primary" onclick={app.acceptDiscard}>{app.t.ok}</button>
-			<button type="button" onclick={app.cancelDiscard}>{app.t.cancel}</button>
-		</div>
+		<button type="button" class={danger ? 'danger' : 'primary'} onclick={confirm}>{action}</button>
+		<button type="button" onclick={app.dialogs.close}>{app.t.cancel}</button>
 	{/snippet}
 </Modal>
-
-<style>
-	p {
-		margin: 0 0 16px;
-		font-size: 13px;
-	}
-</style>

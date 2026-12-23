@@ -1,51 +1,29 @@
+<!-- Component being dragged, while the pointer is not on the sheet. -->
 <script lang="ts">
-	import { attachSvgString } from '../lib/attachSvg';
+	import { attachSvg } from '../lib/svgElement';
+	import type { Ghost } from './drag.svelte';
 
-	let {
-		svg,
-		x,
-		y,
-		ox,
-		oy,
-		w,
-		h,
-		scale,
-		rot = 0
-	}: {
-		svg: string;
-		x: number;
-		y: number;
-		ox: number;
-		oy: number;
-		w: number;
-		h: number;
-		scale: number;
-		rot?: number;
-	} = $props();
-
-	const attachSvg = $derived(attachSvgString(svg));
+	let { svg, x, y, ox, oy, w, h, scale, quarterTurns }: Ghost = $props();
 </script>
 
 <div
-	class="ghost"
 	style:left="{x - ox * scale}px"
 	style:top="{y - oy * scale}px"
 	style:width="{w * scale}px"
 	style:height="{h * scale}px"
-	style:transform="rotate({rot * 90}deg)"
+	style:transform="rotate({quarterTurns * 90}deg)"
 	style:transform-origin="{ox * scale}px {oy * scale}px"
-	{@attach attachSvg}
+	{@attach attachSvg(svg)}
 ></div>
 
 <style>
-	.ghost {
+	div {
 		position: fixed;
 		pointer-events: none;
 		z-index: var(--z-ghost);
-		overflow: visible;
 		opacity: 0.92;
 	}
-	.ghost :global(svg) {
+	div :global(svg) {
 		display: block;
 		width: 100%;
 		height: 100%;

@@ -1,38 +1,31 @@
 <script lang="ts">
 	import { getAppSession } from '../app/appContext';
-	import { TECHNOLOGIES } from '../lib/technologies';
 	import Modal from './Modal.svelte';
 
 	const app = getAppSession();
 
-	let items = $derived(
-		TECHNOLOGIES.map((tech) => ({
-			...tech,
-			role: {
-				rust: app.t.techRust,
-				tauri: app.t.techTauri,
-				svelte: app.t.techSvelte,
-				colorPicker: app.t.techColorPicker
-			}[tech.id]
-		}))
-	);
+	const technologies = $derived([
+		{ name: 'Rust', url: 'https://www.rust-lang.org/', role: app.t.techRust },
+		{ name: 'Tauri', url: 'https://v2.tauri.app/', role: app.t.techTauri },
+		{ name: 'Svelte', url: 'https://svelte.dev/', role: app.t.techSvelte },
+		{
+			name: 'svelte-awesome-color-picker',
+			url: 'https://github.com/Ennoriel/svelte-awesome-color-picker',
+			role: app.t.techColorPicker
+		}
+	]);
 </script>
 
-<Modal
-	title={app.t.technologies}
-	titleId="technologies-title"
-	maxWidth="480px"
-	onClose={() => app.dialogs.close()}
->
+<Modal title={app.t.technologies} maxWidth="480px">
 	<ul>
-		{#each items as tech (tech.id)}
+		{#each technologies as { name, url, role } (url)}
 			<li>
-				<a href={tech.url} target="_blank" rel="noopener noreferrer">{tech.name}</a>
-				<span>{tech.role}</span>
+				<a href={url} target="_blank" rel="noopener noreferrer">{name}</a>
+				<span>{role}</span>
 			</li>
 		{/each}
 	</ul>
-	<button type="button" onclick={() => app.dialogs.close()}>{app.t.close}</button>
+	<button type="button" onclick={app.dialogs.close}>{app.t.close}</button>
 </Modal>
 
 <style>
@@ -43,7 +36,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 10px;
-		text-align: left;
 		line-height: 1.4;
 	}
 	li {

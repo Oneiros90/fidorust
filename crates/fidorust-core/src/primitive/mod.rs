@@ -4,39 +4,37 @@ mod bezier;
 mod component;
 mod connection;
 mod ellipse;
+mod glyphs;
 mod line;
-mod pad;
-mod pcb_board;
 mod pcb_pad;
 mod pcb_track;
 mod pin;
 mod poly;
 mod rect;
+mod shape;
 mod text;
-mod traits;
+mod text_layout;
 
 pub use bezier::Bezier;
-pub use component::ComponentRef;
+pub(crate) use component::macro_code;
+pub use component::{component_names, ComponentRef};
 pub use connection::Connection;
 pub use ellipse::Ellipse;
+pub use glyphs::install_glyph_hooks;
 pub use line::Line;
-pub use pad::{PadAccess, PadStyle};
-pub use pcb_board::PcbBoard;
-pub use pcb_pad::PcbPad;
+pub use pcb_pad::{PadAccess, PadStyle, PcbPad};
 pub use pcb_track::PcbTrack;
 pub use pin::Pin;
 pub use poly::Poly;
-pub use rect::Rect;
-pub use text::{
-    set_glyph_bounds, set_glyph_ink, Text, TextLayout, TextStyle, ITALIC_SHEAR, STYLE_BOLD,
-    STYLE_ITALIC, STYLE_MIRRORED, STYLE_UNDERLINE,
-};
-pub use traits::{Geometry, HitTest};
+pub use rect::{PcbBoard, Rect};
+pub use shape::Shape;
+pub use text::{Text, ITALIC_SHEAR, STYLE_BOLD, STYLE_ITALIC, STYLE_MIRRORED, STYLE_UNDERLINE};
+pub use text_layout::TextLayout;
 
-use crate::geom::{Point, Transform};
+use crate::geom::{Aabb, Point, Transform};
 use crate::layers::LayerId;
+use crate::properties::{PropField, PropFieldValue};
 use crate::COMPONENT_ORIGIN;
-use serde::{Deserialize, Serialize};
 
 pub const MAX_POLY_VERTICES: usize = 10;
 pub const BEZIER_SEGMENTS_HIT: u32 = 16;
@@ -44,7 +42,7 @@ pub const BEZIER_SEGMENTS_DRAW: u32 = 48;
 /// FidoCAD `*` token and FidoRust canvas default (bundled Courier Prime).
 pub const DEFAULT_FONT: &str = "Courier Prime";
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Primitive {
     Line(Line),
     Rect(Rect),
@@ -60,26 +58,7 @@ pub enum Primitive {
     Component(ComponentRef),
 }
 
-impl Primitive {
-    /// Stable id of the primitive's type, for the UI ("line", "pad", …).
-    pub fn kind_id(&self) -> &'static str {
-        match self {
-            Primitive::Line(_) => "line",
-            Primitive::Rect(_) => "rect",
-            Primitive::Poly(_) => "poly",
-            Primitive::Ellipse(_) => "ellipse",
-            Primitive::Bezier(_) => "bezier",
-            Primitive::Text(_) => "text",
-            Primitive::Pin(_) => "pin",
-            Primitive::Connection(_) => "connection",
-            Primitive::PcbTrack(_) => "track",
-            Primitive::PcbPad(_) => "pad",
-            Primitive::PcbBoard(_) => "board",
-            Primitive::Component(_) => "component",
-        }
-    }
-}
-
+/// Evaluate `body` with `p` bound to what is inside the primitive, whatever its type.
 #[macro_export]
 macro_rules! dispatch_primitive {
     ($self:expr, |$p:ident| $body:expr) => {
@@ -104,6 +83,7 @@ impl Primitive {
     pub fn line(a: Point, b: Point, layer: LayerId) -> Self {
         Self::Line(Line { a, b, layer })
     }
+
     pub fn rect(a: Point, b: Point, filled: bool, layer: LayerId) -> Self {
         Self::Rect(Rect {
             a,
@@ -112,6 +92,7 @@ impl Primitive {
             layer,
         })
     }
+
     pub fn ellipse(a: Point, b: Point, filled: bool, layer: LayerId) -> Self {
         Self::Ellipse(Ellipse {
             a,
@@ -120,9 +101,11 @@ impl Primitive {
             layer,
         })
     }
+
     pub fn poly(pts: Vec<Point>, filled: bool, layer: LayerId) -> Self {
         Self::Poly(Poly { pts, filled, layer })
     }
+
     pub fn bezier(p0: Point, p1: Point, p2: Point, p3: Point, layer: LayerId) -> Self {
         Self::Bezier(Bezier {
             p0,
@@ -132,9 +115,7 @@ impl Primitive {
             layer,
         })
     }
-    pub fn text(t: Text) -> Self {
-        Self::Text(t)
-    }
+
     pub fn pin(pos: Point, layer: LayerId) -> Self {
         Self::Pin(Pin {
             pos,
@@ -142,15 +123,15 @@ impl Primitive {
             label_id: None,
         })
     }
+
     pub fn connection(pos: Point, layer: LayerId) -> Self {
         Self::Connection(Connection { pos, layer })
     }
+
     pub fn pcb_track(a: Point, b: Point, width: i32, layer: LayerId) -> Self {
         Self::PcbTrack(PcbTrack { a, b, width, layer })
     }
-    pub fn pcb_pad(pad: PcbPad) -> Self {
-        Self::PcbPad(pad)
-    }
+
     pub fn pcb_board(a: Point, b: Point, filled: bool, layer: LayerId) -> Self {
         Self::PcbBoard(PcbBoard {
             a,
@@ -159,8 +140,51 @@ impl Primitive {
             layer,
         })
     }
-    pub fn component_ref(m: ComponentRef) -> Self {
-        Self::Component(m)
+
+    /// Stable id of the primitive's type, for the UI ("line", "pad", …).
+    pub fn kind_id(&self) -> &'static str {
+        match self {
+            Self::Line(_) => "line",
+            Self::Rect(_) => "rect",
+            Self::Poly(_) => "poly",
+            Self::Ellipse(_) => "ellipse",
+            Self::Bezier(_) => "bezier",
+            Self::Text(_) => "text",
+            Self::Pin(_) => "pin",
+            Self::Connection(_) => "connection",
+            Self::PcbTrack(_) => "track",
+            Self::PcbPad(_) => "pad",
+            Self::PcbBoard(_) => "board",
+            Self::Component(_) => "component",
+        }
+    }
+
+    /// FidoCAD opcode (`PA`, `PL`, `LI`, …).
+    pub fn opcode(&self) -> &'static str {
+        let filled_or = |filled: bool, solid, hollow| if filled { solid } else { hollow };
+        match self {
+            Self::Line(_) => "LI",
+            Self::Rect(r) => filled_or(r.filled, "RP", "RV"),
+            Self::Poly(p) => filled_or(p.filled, "PP", "PV"),
+            Self::Ellipse(e) => filled_or(e.filled, "EP", "EV"),
+            Self::Bezier(_) => "BE",
+            Self::Text(t) if t.simple => "TE",
+            Self::Text(_) => "TY",
+            Self::Pin(_) => "PN",
+            Self::Connection(_) => "SA",
+            Self::PcbTrack(_) => "PL",
+            Self::PcbPad(_) => "PA",
+            Self::PcbBoard(b) => filled_or(b.filled, "BP", "BV"),
+            Self::Component(_) => "MC",
+        }
+    }
+
+    /// Status-bar label: opcode, plus the macro code of components (`MC 050`).
+    pub fn hover_label(&self) -> String {
+        match self {
+            Self::Component(c) => format!("MC {}", macro_code(&c.name)),
+            other => other.opcode().to_string(),
+        }
     }
 
     pub fn is_component(&self) -> bool {
@@ -172,57 +196,54 @@ impl Primitive {
         matches!(self, Self::Component(c) if c.use_component_layers)
     }
 
+    pub fn layer(&self) -> LayerId {
+        dispatch_primitive!(self, |p| p.layer)
+    }
+
+    pub fn set_layer(&mut self, layer: LayerId) {
+        dispatch_primitive!(self, |p| p.layer = layer);
+    }
+
     /// Layer this object belongs to for assign/delete/count, if any.
     pub fn assigned_layer(&self) -> Option<LayerId> {
-        if self.uses_component_layers() {
-            None
-        } else {
-            Some(self.layer())
+        (!self.uses_component_layers()).then(|| self.layer())
+    }
+
+    /// Component instances, pads and pins can have a label that names them.
+    pub fn is_nameable(&self) -> bool {
+        matches!(self, Self::Component(_) | Self::PcbPad(_) | Self::Pin(_))
+    }
+
+    /// Id shared by a label and the object it names (see [`crate::labels`]).
+    pub fn label_id(&self) -> Option<u32> {
+        match self {
+            Self::Component(c) => c.label_id,
+            Self::PcbPad(p) => p.label_id,
+            Self::Pin(p) => p.label_id,
+            Self::Text(t) => t.label_id,
+            _ => None,
         }
     }
 
-    pub fn layer(&self) -> LayerId {
-        dispatch_primitive!(self, |p| p.layer())
+    /// Returns `false` for primitives that can be neither a label nor a named object.
+    pub fn set_label_id(&mut self, id: Option<u32>) -> bool {
+        let slot = match self {
+            Self::Component(c) => &mut c.label_id,
+            Self::PcbPad(p) => &mut p.label_id,
+            Self::Pin(p) => &mut p.label_id,
+            Self::Text(t) => &mut t.label_id,
+            _ => return false,
+        };
+        *slot = id;
+        true
     }
 
-    pub fn set_layer(&mut self, l: LayerId) {
-        dispatch_primitive!(self, |p| p.set_layer(l));
-    }
-
-    pub fn transform(&mut self, f: impl Fn(Point) -> Point + Copy) {
-        dispatch_primitive!(self, |p| p.transform_points(f));
-    }
-
-    pub fn apply_transform(&mut self, xf: Transform) {
-        self.transform(|p| xf.apply(p, COMPONENT_ORIGIN));
-        if let Self::Component(m) = self {
-            m.rotations = (m.rotations + xf.rotations) % 4;
-            if xf.mirrored {
-                m.mirrored = !m.mirrored;
-            }
-        }
-        if let Self::Text(t) = self {
-            // MapCoordinates `rotations` is clockwise 90° steps. `rotate_at` is
-            // CCW (`rotate90_cw`) and adds +90° to `Text.angle`; one CW step is
-            // three CCW steps, so subtract 90° per stored rotation.
-            t.angle = (t.angle - 90 * i32::from(xf.rotations)).rem_euclid(360);
-            if xf.mirrored {
-                t.style ^= STYLE_MIRRORED;
-            }
-        }
-        if let Self::PcbPad(pad) = self {
-            if xf.rotations % 2 == 1 {
-                std::mem::swap(&mut pad.dx, &mut pad.dy);
-            }
-        }
-    }
-
-    pub fn aabb(&self) -> crate::geom::Aabb {
+    pub fn aabb(&self) -> Aabb {
         dispatch_primitive!(self, |p| p.aabb())
     }
 
     /// Box a marquee must enclose: like [`Self::aabb`], but tight on text.
-    pub fn selection_aabb(&self) -> crate::geom::Aabb {
+    pub fn selection_aabb(&self) -> Aabb {
         match self {
             Self::Text(t) => t.ink_aabb(),
             _ => self.aabb(),
@@ -233,12 +254,68 @@ impl Primitive {
         dispatch_primitive!(self, |p| p.control_points())
     }
 
-    pub fn set_control_point(&mut self, index: usize, p: Point) {
-        dispatch_primitive!(self, |s| s.set_control_point(index, p));
+    pub fn set_control_point(&mut self, index: usize, to: Point) {
+        let mut i = 0;
+        self.for_each_point_mut(|p| {
+            if i == index {
+                *p = to;
+            }
+            i += 1;
+        });
     }
 
-    pub fn body_hit(&self, pt: Point, tol2: f64) -> bool {
-        self.body_hit_xy(pt.x as f64, pt.y as f64, tol2)
+    /// Replace every control point `p` with `f(p)`.
+    pub fn transform(&mut self, f: impl Fn(Point) -> Point) {
+        self.for_each_point_mut(|p| *p = f(*p));
+    }
+
+    fn for_each_point_mut(&mut self, f: impl FnMut(&mut Point)) {
+        dispatch_primitive!(self, |p| p.for_each_point_mut(f));
+    }
+
+    /// Place a primitive of a component definition where `xf` puts the component.
+    pub fn apply_transform(&mut self, xf: Transform) {
+        self.transform(|p| xf.apply(p, COMPONENT_ORIGIN));
+        match self {
+            Self::Component(c) => {
+                c.rotations = (c.rotations + xf.rotations) % 4;
+                c.mirrored ^= xf.mirrored;
+            }
+            Self::Text(t) => {
+                // Text angles are counterclockwise, component rotations clockwise.
+                t.angle = (t.angle - 90 * i32::from(xf.rotations)).rem_euclid(360);
+                if xf.mirrored {
+                    t.style ^= STYLE_MIRRORED;
+                }
+            }
+            Self::PcbPad(pad) if xf.rotations % 2 == 1 => {
+                std::mem::swap(&mut pad.dx, &mut pad.dy);
+            }
+            _ => {}
+        }
+    }
+
+    /// Quarter turn around `pivot`, counterclockwise on the screen.
+    pub(crate) fn rotate_ccw(&mut self, pivot: Point) {
+        self.transform(|p| p.rotated_ccw(pivot));
+        match self {
+            // Three clockwise turns.
+            Self::Component(c) => c.rotations = (c.rotations + 3) % 4,
+            Self::Text(t) => t.angle = (t.angle + 90).rem_euclid(360),
+            // Pads stay axis-aligned.
+            Self::PcbPad(pad) => std::mem::swap(&mut pad.dx, &mut pad.dy),
+            _ => {}
+        }
+    }
+
+    /// Mirror across the vertical line at `axis_x`.
+    pub(crate) fn mirror(&mut self, axis_x: i32) {
+        self.transform(|p| p.mirrored(axis_x));
+        match self {
+            Self::Component(c) => c.mirrored ^= true,
+            Self::Text(t) => t.style ^= STYLE_MIRRORED,
+            _ => {}
+        }
     }
 
     pub fn body_hit_xy(&self, x: f64, y: f64, tol2: f64) -> bool {
@@ -253,99 +330,80 @@ impl Primitive {
         dispatch_primitive!(self, |p| p.paint_order())
     }
 
-    /// Last segment of an MC name (`project.Rif70` → `Rif70`, `045` → `045`).
-    pub(crate) fn mc_id(name: &str) -> &str {
-        name.rsplit_once('.')
-            .map(|(_, rest)| rest)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(name)
+    /// Fields of the properties dialog, without the layer.
+    pub(crate) fn prop_fields(&self) -> &'static [PropField] {
+        dispatch_primitive!(self, |p| p.prop_fields())
     }
 
-    /// FidoCAD opcode (`PA`, `PL`, `LI`, …).
-    pub fn opcode(&self) -> &'static str {
-        match self {
-            Primitive::Line(_) => "LI",
-            Primitive::Rect(r) => {
-                if r.filled {
-                    "RP"
-                } else {
-                    "RV"
-                }
-            }
-            Primitive::Poly(p) => {
-                if p.filled {
-                    "PP"
-                } else {
-                    "PV"
-                }
-            }
-            Primitive::Ellipse(e) => {
-                if e.filled {
-                    "EP"
-                } else {
-                    "EV"
-                }
-            }
-            Primitive::Bezier(_) => "BE",
-            Primitive::Text(t) => {
-                if t.simple {
-                    "TE"
-                } else {
-                    "TY"
-                }
-            }
-            Primitive::Pin(_) => "PN",
-            Primitive::Connection(_) => "SA",
-            Primitive::PcbTrack(_) => "PL",
-            Primitive::PcbPad(_) => "PA",
-            Primitive::PcbBoard(b) => {
-                if b.filled {
-                    "BP"
-                } else {
-                    "BV"
-                }
-            }
-            Primitive::Component(_) => "MC",
+    pub(crate) fn read_prop(&self, field: PropField) -> Option<PropFieldValue> {
+        dispatch_primitive!(self, |p| p.read_prop(field))
+    }
+
+    pub(crate) fn apply_prop(&mut self, field: PropField, value: &PropFieldValue) -> bool {
+        dispatch_primitive!(self, |p| p.apply_prop(field, value))
+    }
+}
+
+pub(crate) fn translate(prims: &mut [Primitive], delta: Point) {
+    for p in prims {
+        p.transform(|q| q + delta);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fcd::{parse_primitive_line, serialize_primitive};
+
+    fn parse(line: &str) -> Primitive {
+        parse_primitive_line(line).unwrap()
+    }
+
+    #[test]
+    fn only_components_without_a_layer_keep_those_of_the_definition() {
+        for (line, layer) in [
+            ("MC 10 20 0 0 080", None),
+            ("MC 10 20 0 0 080 0", Some(0)),
+            ("MC 10 20 0 0 080 2", Some(2)),
+            ("LI 1 2 3 4", Some(0)),
+            ("LI 1 2 3 4 7", Some(7)),
+        ] {
+            assert_eq!(parse(line).assigned_layer(), layer.map(LayerId), "{line}");
         }
     }
 
-    /// Component instances, pads and pins can have a label that names them.
-    pub fn is_nameable(&self) -> bool {
-        matches!(
-            self,
-            Primitive::Component(_) | Primitive::PcbPad(_) | Primitive::Pin(_)
-        )
-    }
-
-    /// Id shared by a label and the object it names (see [`crate::labels`]).
-    pub fn label_id(&self) -> Option<u32> {
-        match self {
-            Primitive::Component(c) => c.label_id,
-            Primitive::PcbPad(p) => p.label_id,
-            Primitive::Pin(p) => p.label_id,
-            Primitive::Text(t) => t.label_id,
-            _ => None,
+    #[test]
+    fn status_bar_labels() {
+        for (line, label) in [
+            ("MC 10 20 0 0 080", "MC 080"),
+            ("MC 10 20 0 0 project.C01", "MC C01"),
+            ("RP 0 0 10 10", "RP"),
+            ("TE 0 0 hello", "TE"),
+        ] {
+            assert_eq!(parse(line).hover_label(), label);
         }
     }
 
-    /// Returns `false` for primitives that can be neither a label nor a named object.
-    pub fn set_label_id(&mut self, id: Option<u32>) -> bool {
-        let slot = match self {
-            Primitive::Component(c) => &mut c.label_id,
-            Primitive::PcbPad(p) => &mut p.label_id,
-            Primitive::Pin(p) => &mut p.label_id,
-            Primitive::Text(t) => &mut t.label_id,
-            _ => return false,
+    /// Placed by a component turned clockwise, or mirrored.
+    #[test]
+    fn parts_turn_with_their_component() {
+        let place = |line: &str, rotations, mirrored| {
+            let mut p = parse(line);
+            p.apply_transform(Transform {
+                rotations,
+                mirrored,
+                ..Transform::at(COMPONENT_ORIGIN)
+            });
+            serialize_primitive(&p).trim_end().to_string()
         };
-        *slot = id;
-        true
-    }
-
-    /// Status-bar label: opcode, plus the MC id for components (`MC 050`).
-    pub fn hover_label(&self) -> String {
-        match self {
-            Primitive::Component(c) => format!("MC {}", Self::mc_id(&c.name)),
-            other => other.opcode().to_string(),
-        }
+        let text = "TY 110 100 4 2 180 1 1 * +";
+        assert_eq!(place(text, 1, false), "TY 100 110 4 2 90 1 1 * +");
+        assert_eq!(place(text, 3, false), "TY 100 90 4 2 270 1 1 * +");
+        assert_eq!(place(text, 0, true), "TY 90 100 4 2 180 5 1 * +");
+        let pad = "PA 110 100 18 12 8 0 1";
+        assert_eq!(place(pad, 1, false), "PA 100 110 12 18 8 0 1");
+        assert_eq!(place(pad, 2, false), "PA 90 100 18 12 8 0 1");
+        let nested = "MC 110 100 3 0 080";
+        assert_eq!(place(nested, 2, true), "MC 110 100 1 1 080");
     }
 }

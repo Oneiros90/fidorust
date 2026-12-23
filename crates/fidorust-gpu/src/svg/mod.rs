@@ -1,7 +1,8 @@
-//! SVG export: native primitives for file export, tessellated [`Scene`] for view/thumbs.
+//! SVG output: native shapes for the file export, the [`Scene`](crate::Scene) for the previews of
+//! components.
 
 mod export;
-mod scene;
+mod preview;
 
 pub use export::export_svg;
-pub use scene::{scene_to_cursor_svg, scene_to_svg, scene_to_thumb_svg, CursorSvg};
+pub use preview::{cursor_svg, thumb_svg, CursorSvg};

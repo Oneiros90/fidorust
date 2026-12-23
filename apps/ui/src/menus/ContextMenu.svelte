@@ -1,61 +1,54 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
-	import { getAppSession } from '../app/appContext';
-	import Scrim from '../chrome/Scrim.svelte';
-	import { clampMenuOrigin } from './clampMenu';
-	import { setCloseMenu } from './menuContext';
 	import { innerHeight, innerWidth } from 'svelte/reactivity/window';
+	import type { ContextMenuState } from '../app/uiState.svelte';
+	import SheetContextMenu from '../canvas/SheetContextMenu.svelte';
+	import ToolContextMenu from '../chrome/ToolContextMenu.svelte';
+	import LayerContextMenu from '../layers/LayerContextMenu.svelte';
+	import ComponentContextMenu from '../library/ComponentContextMenu.svelte';
+	import LibraryContextMenu from '../library/LibraryContextMenu.svelte';
+	import SectionContextMenu from '../library/SectionContextMenu.svelte';
+	import EditMenu from './EditMenu.svelte';
+	import { keepInside } from './placement';
+	import Scrim from './Scrim.svelte';
 
-	let {
-		x,
-		y,
-		onClose,
-		children
-	}: {
-		x: number;
-		y: number;
-		onClose: () => void;
-		children: Snippet;
-	} = $props();
+	let { menu }: { menu: ContextMenuState } = $props();
 
-	const app = getAppSession();
-	setCloseMenu(() => onClose());
 	let width = $state(0);
 	let height = $state(0);
-
-	let box = $derived.by(() => {
-		void innerWidth.current;
-		void innerHeight.current;
-		return clampMenuOrigin(x, y, width, height);
+	const position = $derived.by(() => {
+		const view = { width: innerWidth.current ?? 0, height: innerHeight.current ?? 0 };
+		return keepInside({ left: menu.x, top: menu.y }, { width, height }, view);
 	});
 </script>
 
-<Scrim z="var(--z-context)" label={app.t.cancel} onclick={onClose} />
+<Scrim z="var(--z-context)" />
 <div
-	class="ctx"
+	class="menu-panel"
+	role="menu"
 	bind:offsetWidth={width}
 	bind:offsetHeight={height}
-	style:left="{box.left}px"
-	style:top="{box.top}px"
-	style:max-width="{box.maxW}px"
-	style:max-height="{box.maxH}px"
-	role="menu"
+	style:left="{position.left}px"
+	style:top="{position.top}px"
 >
-	{@render children()}
+	{#if menu.kind === 'edit'}
+		<EditMenu />
+	{:else if menu.kind === 'layer'}
+		<LayerContextMenu index={menu.index} />
+	{:else if menu.kind === 'sheet'}
+		<SheetContextMenu pane={menu.pane} index={menu.index} />
+	{:else if menu.kind === 'tool'}
+		<ToolContextMenu tool={menu.tool} />
+	{:else if menu.kind === 'library'}
+		<LibraryContextMenu stem={menu.stem} />
+	{:else if menu.kind === 'section'}
+		<SectionContextMenu name={menu.name} />
+	{:else}
+		<ComponentContextMenu item={{ stem: menu.stem, key: menu.key }} />
+	{/if}
 </div>
 
 <style>
-	.ctx {
-		position: fixed;
+	.menu-panel {
 		z-index: calc(var(--z-context) + 1);
-		background: var(--bg-menu);
-		border: 1px solid var(--border);
-		border-radius: var(--radius);
-		box-shadow: var(--shadow);
-		min-width: min(260px, calc(100vw - 16px));
-		padding: 6px;
-		display: flex;
-		flex-direction: column;
-		overflow: visible;
 	}
 </style>

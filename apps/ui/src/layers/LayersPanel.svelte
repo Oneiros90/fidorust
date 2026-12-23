@@ -1,167 +1,98 @@
 <script lang="ts">
 	import { getAppSession } from '../app/appContext';
-	import { commitLayerName, displayLayerName } from '../app/layerOps';
-	import { focusAndSelectDeferred } from '../lib/focus';
-	import VisibilityIcon from '../chrome/VisibilityIcon.svelte';
+	import RenameInput from '../controls/RenameInput.svelte';
+	import { Reorder } from '../controls/reorder.svelte';
 	import LayerColorPicker from './LayerColorPicker.svelte';
+	import VisibilityToggle from './VisibilityToggle.svelte';
 
 	const app = getAppSession();
+	const { layers, ui } = app;
+	const reorder = new Reorder('layer', (from, to) => layers.move(from, to));
+	const renamed = $derived(ui.renaming?.kind === 'layer' ? ui.renaming.index : null);
 
-	let dragging = $state<number | null>(null);
-	let over = $state<number | null>(null);
-	let skipRenameCommit = false;
-
-	function commitRename(i: number, name: string) {
-		if (skipRenameCommit) {
-			skipRenameCommit = false;
-			app.editingLayerName = null;
-			return;
-		}
-		app.setLayerName(i, commitLayerName(name, app.layers.layers[i]?.name ?? '', i, app.t));
-	}
-
-	function cancelRename() {
-		skipRenameCommit = true;
-		app.editingLayerName = null;
-	}
-
-	function onHandlePointerDown(e: PointerEvent, i: number) {
-		e.stopPropagation();
-		e.preventDefault();
-		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-		dragging = i;
-		over = i;
-	}
-
-	function onHandlePointerMove(e: PointerEvent) {
-		if (dragging === null) return;
-		const el = document.elementFromPoint(e.clientX, e.clientY);
-		const row = el?.closest('[data-layer-index]');
-		if (row instanceof HTMLElement) {
-			over = Number(row.dataset.layerIndex);
-		}
-	}
-
-	function onHandlePointerUp() {
-		if (dragging !== null && over !== null && dragging !== over) {
-			app.reorderLayer(dragging, over);
-		}
-		dragging = null;
-		over = null;
-	}
-
-	function onRowContextMenu(e: MouseEvent, i: number) {
-		e.preventDefault();
-		e.stopPropagation();
-		if (dragging !== null) return;
-		app.openLayerContextMenu(e.clientX, e.clientY, i);
+	function openContextMenu(e: MouseEvent, index: number) {
+		if (reorder.dragging) return;
+		layers.select(index);
+		ui.openContextMenu(e, { kind: 'layer', index });
 	}
 </script>
 
-<div class="layers">
-	<ul>
-		{#each app.layers.layers as l, i (i)}
-			<li
-				class={[
-					'row',
-					{
-						current: app.status.layer === i,
-						over: over === i && dragging !== null && dragging !== i,
-						dragging: dragging === i
-					}
-				]}
-				data-layer-index={i}
-				oncontextmenu={(e) => onRowContextMenu(e, i)}
+<ul>
+	{#each layers.list as { color, show }, i (i)}
+		{@const name = layers.nameOf(i)}
+		<li
+			class={{
+				current: app.status.layer === i,
+				target: reorder.isTarget(i),
+				dragged: reorder.isDragged(i)
+			}}
+			data-layer={i}
+			oncontextmenu={(e) => openContextMenu(e, i)}
+		>
+			<button
+				type="button"
+				class="flat-btn handle"
+				title={app.t.reorderLayer}
+				aria-label={app.t.reorderLayer}
+				onpointerdown={(e) => reorder.start(e, i)}
+				onpointermove={reorder.onpointermove}
+				onpointerup={reorder.onpointerup}
+				onpointercancel={reorder.onpointercancel}
 			>
+				<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+					{#each [4, 8, 12] as cy (cy)}
+						<circle cx="6" {cy} r="1.2" />
+						<circle cx="10" {cy} r="1.2" />
+					{/each}
+				</svg>
+			</button>
+			<LayerColorPicker
+				{color}
+				label={app.t.layer}
+				onChange={(next) => layers.setColor(i, next)}
+				onOpen={() => layers.select(i)}
+			/>
+			{#if renamed === i}
+				<span class="name">
+					<RenameInput {name} onRename={(newName) => layers.rename(i, newName)} />
+				</span>
+			{:else}
 				<button
 					type="button"
-					class="handle"
-					title={app.t.reorderLayer}
-					aria-label={app.t.reorderLayer}
-					onpointerdown={(e) => onHandlePointerDown(e, i)}
-					onpointermove={onHandlePointerMove}
-					onpointerup={onHandlePointerUp}
-					onpointercancel={onHandlePointerUp}
+					class="name"
+					onclick={() => layers.select(i)}
+					ondblclick={() => ui.rename({ kind: 'layer', index: i })}
 				>
-					<svg viewBox="0 0 16 16" aria-hidden="true">
-						<circle cx="6" cy="4" r="1.2" fill="currentColor" />
-						<circle cx="10" cy="4" r="1.2" fill="currentColor" />
-						<circle cx="6" cy="8" r="1.2" fill="currentColor" />
-						<circle cx="10" cy="8" r="1.2" fill="currentColor" />
-						<circle cx="6" cy="12" r="1.2" fill="currentColor" />
-						<circle cx="10" cy="12" r="1.2" fill="currentColor" />
-					</svg>
+					{name}
 				</button>
-				<LayerColorPicker index={i} color={l.color} label={app.t.layer} />
-				{#if app.editingLayerName === i}
-					<input
-						class="name"
-						value={displayLayerName(l.name, i, app.t)}
-						{@attach focusAndSelectDeferred}
-						onblur={(e) => commitRename(i, e.currentTarget.value)}
-						onkeydown={(e) => {
-							if (e.key === 'Enter') {
-								e.preventDefault();
-								e.currentTarget.blur();
-							}
-							if (e.key === 'Escape') {
-								e.preventDefault();
-								cancelRename();
-							}
-						}}
-					/>
-				{:else}
-					<button
-						type="button"
-						class="name"
-						onclick={() => app.setLayer(i)}
-						ondblclick={() => app.beginRenameLayer(i)}
-					>
-						{displayLayerName(l.name, i, app.t)}
-					</button>
-				{/if}
-				<button
-					type="button"
-					class={['icon', { off: !l.show }]}
-					title={l.show ? app.t.hideLayer : app.t.showLayer}
-					aria-label={l.show ? app.t.hideLayer : app.t.showLayer}
-					aria-pressed={l.show}
-					onclick={() => app.setLayerShow(i, !l.show)}
+			{/if}
+			<VisibilityToggle {show} onChange={(next) => layers.setShow(i, next)} />
+			<button
+				type="button"
+				class="flat-btn danger"
+				title={app.t.deleteLayer}
+				aria-label={app.t.deleteLayer}
+				disabled={layers.list.length === 1}
+				onclick={() => layers.askToDelete(i)}
+			>
+				<svg
+					viewBox="0 0 24 24"
+					fill="none"
+					stroke="currentColor"
+					stroke-width="2"
+					stroke-linecap="round"
+					stroke-linejoin="round"
+					aria-hidden="true"
 				>
-					<VisibilityIcon show={l.show} />
-				</button>
-				<button
-					type="button"
-					class="icon danger"
-					title={app.t.deleteLayer}
-					aria-label={app.t.deleteLayer}
-					disabled={app.layers.layers.length <= 1}
-					onclick={() => app.requestDeleteLayer(i)}
-				>
-					<svg viewBox="0 0 24 24" aria-hidden="true">
-						<path
-							d="M4 7h16M9 7V5h6v2m-7 0l.7 12h6.6l.7-12"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-						/>
-					</svg>
-				</button>
-			</li>
-		{/each}
-	</ul>
-	<button type="button" class="add" onclick={app.addLayer}>{app.t.addLayer}</button>
-</div>
+					<path d="M4 7h16M9 7V5h6v2m-7 0l.7 12h6.6l.7-12" />
+				</svg>
+			</button>
+		</li>
+	{/each}
+</ul>
+<button type="button" class="add" onclick={layers.add}>{app.t.addLayer}</button>
 
 <style>
-	.layers {
-		display: flex;
-		flex-direction: column;
-		min-height: 0;
-		flex: 1;
-	}
 	ul {
 		list-style: none;
 		margin: 0;
@@ -173,33 +104,21 @@
 		flex-direction: column;
 		gap: 2px;
 	}
-	.row {
+	li {
 		display: flex;
 		align-items: center;
 		gap: 2px;
 		padding: 3px 4px;
 		border-radius: 6px;
 	}
-	.row.current {
+	.current {
 		background: color-mix(in srgb, var(--accent) 18%, transparent);
 	}
-	.row.over {
+	.target {
 		outline: 1px dashed var(--accent);
 	}
-	.row.dragging {
+	.dragged {
 		opacity: 0.55;
-	}
-	.handle,
-	.icon {
-		width: 24px;
-		height: 24px;
-		padding: 0;
-		flex-shrink: 0;
-		display: grid;
-		place-items: center;
-		background: transparent;
-		border-color: transparent;
-		color: var(--fg-muted);
 	}
 	.handle {
 		cursor: grab;
@@ -207,51 +126,33 @@
 	.handle:active {
 		cursor: grabbing;
 	}
-	.handle svg,
-	.icon svg {
-		width: 14px;
-		height: 14px;
-		display: block;
-	}
-	.icon.off {
-		opacity: 0.45;
-	}
-	.icon.danger:hover:not(:disabled) {
-		color: var(--danger);
-		border-color: var(--danger);
-	}
+	/* The colour picker comes out of the list. */
 	ul:has(:global(.is-open)) {
 		overflow: visible;
 		position: relative;
 		z-index: var(--z-flyout);
 	}
-	.row:has(:global(.is-open)) {
+	li:has(:global(.is-open)) {
 		position: relative;
 		z-index: 2;
 	}
 	.name {
 		flex: 1;
 		min-width: 0;
+		font-size: 12px;
+	}
+	button.name {
 		padding: 2px 4px;
 		border-color: transparent;
+		border-radius: 4px;
 		background: transparent;
-		cursor: pointer;
 		text-align: left;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font: inherit;
-		font-size: 12px;
-		border-radius: 4px;
 	}
-	.row.current .name {
+	.current .name {
 		font-weight: 650;
-	}
-	input.name:focus {
-		border-color: var(--border);
-		background: var(--bg-menu);
-		cursor: text;
-		text-overflow: clip;
 	}
 	.add {
 		margin: 0 8px 10px;

@@ -1,31 +1,19 @@
-#version 300 es
-precision highp float;
 layout(location=0) in vec2 corner;
 layout(location=1) in vec4 ab;
 layout(location=2) in float width;
 layout(location=3) in vec4 color;
-uniform vec2 u_pan;
-uniform float u_zoom;
-uniform vec2 u_res;
 out vec4 v_color;
-out vec2 v_uv;
-out float v_len;
+/// From -1 to 1 between the sides of the line.
+out float v_across;
 void main() {
     vec2 a = ab.xy;
     vec2 b = ab.zw;
-    vec2 dir = b - a;
-    float len = max(length(dir), 0.001);
-    dir /= len;
-    vec2 n = vec2(-dir.y, dir.x);
-    float w = max(width, 0.175) + 0.6 / u_zoom;
-    vec2 pos = mix(a, b, corner.x * 0.5 + 0.5) + n * corner.y * w * 0.5
-             + dir * corner.x * w * 0.0;
-    // extend caps
-    pos += dir * (corner.x) * (w * 0.5);
-    vec2 screen = pos * u_zoom + u_pan;
-    vec2 clip = vec2(screen.x / u_res.x * 2.0 - 1.0, 1.0 - screen.y / u_res.y * 2.0);
-    gl_Position = vec4(clip, 0.0, 1.0);
+    vec2 dir = (b - a) / max(length(b - a), 0.001);
+    vec2 normal = vec2(-dir.y, dir.x);
+    float half_w = (max(width, 0.175) + 0.6 / u_zoom) * 0.5;
+    // The caps extend past both ends.
+    vec2 pos = mix(a, b, corner.x * 0.5 + 0.5) + (normal * corner.y + dir * corner.x) * half_w;
+    gl_Position = screen_to_clip(world_to_screen(pos));
     v_color = color;
-    v_uv = corner;
-    v_len = len;
+    v_across = corner.y;
 }

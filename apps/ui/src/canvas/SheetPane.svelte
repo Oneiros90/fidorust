@@ -1,37 +1,39 @@
 <script lang="ts">
 	import { getAppSession } from '../app/appContext';
-	import CanvasHost from './CanvasHost.svelte';
+	import SheetCanvas from './SheetCanvas.svelte';
 	import SheetTabBar from './SheetTabBar.svelte';
 
-	let { pane }: { pane: number } = $props();
+	/** `share` is that of the width of the window. */
+	let { pane, share = 1 }: { pane: number; share?: number } = $props();
 
 	const app = getAppSession();
-	const focused = $derived((app.status.active_pane ?? 0) === pane);
+	const { split, active_pane, editing_component } = $derived(app.status);
 </script>
 
 <!-- Capture: the pane has the focus before the canvas or a tab handles the click. -->
 <div
-	class={['pane', { split: app.status.split, focused }]}
-	onpointerdowncapture={() => app.focusPane(pane)}
+	class={{ split, focused: active_pane === pane }}
+	style:flex-grow={share}
+	onpointerdowncapture={() => app.sheets.focusPane(pane)}
 >
-	<CanvasHost {pane} />
-	{#if !app.status.editing_component}
+	<SheetCanvas {pane} />
+	{#if !editing_component}
 		<SheetTabBar {pane} />
 	{/if}
 </div>
 
 <style>
-	.pane {
+	div {
 		flex: 1 1 0;
 		min-width: 0;
 		min-height: 0;
 		display: flex;
 		flex-direction: column;
 	}
-	.pane.split {
+	.split {
 		border: 2px solid transparent;
 	}
-	.pane.split.focused {
+	.split.focused {
 		border-color: var(--accent);
 	}
 </style>

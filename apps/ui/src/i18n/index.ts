@@ -8,7 +8,7 @@ export { it } from './it';
 
 export type Locale = 'it' | 'en';
 
-export function dict(locale: Locale): typeof en {
+export function dict(locale: Locale): Dict {
 	return locale === 'en' ? en : it;
 }
 

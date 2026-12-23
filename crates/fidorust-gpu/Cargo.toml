@@ -9,12 +9,12 @@ description = "GPU tessellation and WebGL2 renderer for FidoRust drawings"
 fidorust-core.workspace = true
 bytemuck.workspace = true
 glow.workspace = true
-lyon = { workspace = true }
+lyon.workspace = true
+serde.workspace = true
 ttf-parser.workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen.workspace = true
-js-sys.workspace = true
 web-sys = { workspace = true, features = [
     "HtmlCanvasElement",
     "WebGl2RenderingContext",

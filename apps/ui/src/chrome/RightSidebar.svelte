@@ -4,21 +4,25 @@
 	import LibraryPanel from '../library/LibraryPanel.svelte';
 
 	const app = getAppSession();
-	let toggleLabel = $derived(app.rightCollapsed ? app.t.showLibrary : app.t.hideLibrary);
-	let panelLabel = $derived(app.rightTab === 'layers' ? app.t.layersTab : app.t.libraries);
-	const showLayers = $derived(app.rightTab === 'layers');
+	const { ui } = app;
+	const tabs = $derived([
+		{ id: 'layers' as const, label: app.t.layersTab },
+		{ id: 'library' as const, label: app.t.libraries }
+	]);
+	const panelLabel = $derived(tabs.find(({ id }) => id === ui.rightTab)?.label);
+	const toggleLabel = $derived(ui.rightCollapsed ? app.t.showLibrary : app.t.hideLibrary);
 </script>
 
-<aside class={['libs', { collapsed: app.rightCollapsed }]} aria-label={panelLabel}>
+<aside class={{ collapsed: ui.rightCollapsed }} aria-label={panelLabel}>
 	<div class="head">
 		<button
 			type="button"
-			class="collapse-btn"
-			onclick={() => (app.rightCollapsed = !app.rightCollapsed)}
-			aria-expanded={!app.rightCollapsed}
-			aria-controls="right-panel-body"
+			class="toggle"
 			title={toggleLabel}
 			aria-label={toggleLabel}
+			aria-expanded={!ui.rightCollapsed}
+			aria-controls="right-panel"
+			onclick={() => (ui.rightCollapsed = !ui.rightCollapsed)}
 		>
 			<svg
 				viewBox="0 0 24 24"
@@ -29,40 +33,25 @@
 				stroke-linejoin="round"
 				aria-hidden="true"
 			>
-				{#if app.rightCollapsed}
-					<polyline points="15 6 9 12 15 18" />
-				{:else}
-					<polyline points="9 6 15 12 9 18" />
-				{/if}
+				<path d={ui.rightCollapsed ? 'M15 6 9 12 15 18' : 'M9 6 15 12 9 18'} />
 			</svg>
 		</button>
 		<div class="tabs" role="tablist" aria-label={panelLabel}>
-			<button
-				type="button"
-				role="tab"
-				id="tab-layers"
-				aria-selected={app.rightTab === 'layers'}
-				aria-controls="right-panel-body"
-				tabindex={app.rightTab === 'layers' ? 0 : -1}
-				onclick={() => (app.rightTab = 'layers')}
-			>
-				{app.t.layersTab}
-			</button>
-			<button
-				type="button"
-				role="tab"
-				id="tab-library"
-				aria-selected={app.rightTab === 'library'}
-				aria-controls="right-panel-body"
-				tabindex={app.rightTab === 'library' ? 0 : -1}
-				onclick={() => (app.rightTab = 'library')}
-			>
-				{app.t.libraries}
-			</button>
+			{#each tabs as { id, label } (id)}
+				<button
+					type="button"
+					role="tab"
+					aria-selected={ui.rightTab === id}
+					aria-controls="right-panel"
+					onclick={() => (ui.rightTab = id)}
+				>
+					{label}
+				</button>
+			{/each}
 		</div>
 	</div>
-	<div class="body" id="right-panel-body" inert={app.rightCollapsed} role="tabpanel">
-		{#if showLayers}
+	<div class="panel" id="right-panel" role="tabpanel">
+		{#if ui.rightTab === 'layers'}
 			<LayersPanel />
 		{:else}
 			<LibraryPanel />
@@ -71,7 +60,7 @@
 </aside>
 
 <style>
-	.libs {
+	aside {
 		position: relative;
 		width: 300px;
 		border-left: 1px solid var(--border);
@@ -81,14 +70,6 @@
 		min-height: 0;
 		font-size: 12px;
 		line-height: 1.35;
-		font-family: var(--font);
-	}
-	.libs.collapsed {
-		width: 0;
-		border: none;
-		background: transparent;
-		overflow: visible;
-		pointer-events: none;
 	}
 	.head {
 		display: flex;
@@ -98,29 +79,15 @@
 		border-bottom: 1px solid var(--border);
 		flex-shrink: 0;
 	}
-	.libs.collapsed .head {
-		position: absolute;
-		top: 8px;
-		right: 100%;
-		margin-right: 8px;
-		padding: 0;
-		border: none;
-		pointer-events: auto;
-		z-index: calc(var(--z-menubar) + 1);
-	}
-	.collapse-btn {
+	.toggle {
 		width: 26px;
 		height: 26px;
 		padding: 0;
 		flex-shrink: 0;
 		display: grid;
 		place-items: center;
-		background: var(--bg-menu);
 	}
-	.libs.collapsed .collapse-btn {
-		box-shadow: var(--shadow);
-	}
-	.collapse-btn svg {
+	.toggle svg {
 		width: 14px;
 		height: 14px;
 		display: block;
@@ -152,17 +119,35 @@
 		color: var(--fg);
 		background: var(--bg-menu);
 		border-color: var(--border);
-		font-weight: 650;
 	}
-	.libs.collapsed .tabs,
-	.libs.collapsed .body {
-		display: none;
-	}
-	.body {
+	.panel {
 		display: flex;
 		flex-direction: column;
 		min-height: 0;
 		flex: 1;
-		font: inherit;
+	}
+
+	/* Only the button that opens it again is left, over the sheet. */
+	.collapsed {
+		width: 0;
+		border: none;
+		pointer-events: none;
+	}
+	.collapsed .head {
+		position: absolute;
+		top: 8px;
+		right: 100%;
+		margin-right: 8px;
+		padding: 0;
+		border: none;
+		pointer-events: auto;
+		z-index: calc(var(--z-menubar) + 1);
+	}
+	.collapsed .toggle {
+		box-shadow: var(--shadow);
+	}
+	.collapsed .tabs,
+	.collapsed .panel {
+		display: none;
 	}
 </style>

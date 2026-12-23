@@ -1,38 +1,165 @@
-//! Pointer, draft, and marquee interaction.
+//! What the pointer does on the pane in focus.
 
-use super::{Draft, Drag, Editor, Tool};
+use super::{Drag, Editor, Tool};
 use crate::consts::{ZOOM_MAX_WHEEL, ZOOM_TOOL_FACTOR};
-use crate::geom::Point;
-use crate::hit::{hit_test, marquee_select, HitQuery};
-use crate::primitive::{
-    Bezier, Connection, Ellipse, Line, PadAccess, PcbBoard, PcbPad, PcbTrack, Poly, Primitive,
-    Rect, Text,
-};
+use crate::ext::{emit_edit, EditEvent};
+use crate::geom::{Point, WorldPos};
+use crate::hit::{hit_test, marquee_select, Hit, HitQuery};
+use crate::primitive::{PadAccess, PcbPad, Primitive, Text};
 
 impl Editor {
-    pub(super) fn pick_at(&self, x: f64, y: f64) -> Option<crate::hit::Hit> {
+    pub fn hover(&self) -> Option<Point> {
+        self.view.hover.at
+    }
+
+    /// True when the last pointer position is over selectable geometry.
+    pub fn hover_hit(&self) -> bool {
+        self.view.hover.hit
+    }
+
+    pub fn hover_index(&self) -> Option<usize> {
+        self.view.hover.index
+    }
+
+    /// Status-bar label of the primitive under the pointer.
+    pub fn hover_op(&self) -> Option<String> {
+        let p = self.doc.primitives.get(self.hover_index()?)?;
+        Some(p.hover_label())
+    }
+
+    pub(super) fn pick(&self, at: WorldPos) -> Option<Hit> {
         hit_test(
             &self.doc.primitives,
             &self.libs,
             &self.doc.layers,
-            &self.selected,
+            &self.view.selected,
             HitQuery {
-                x,
-                y,
-                zoom: self.zoom,
+                x: at.x,
+                y: at.y,
+                zoom: self.view.zoom,
                 defaults: &self.doc.defaults,
             },
         )
     }
 
-    pub(super) fn refresh_hover_hit(&mut self, x: f64, y: f64) {
-        let hit = self.pick_at(x, y);
-        self.hover_hit = hit.is_some();
-        self.hover_index = if self.tool == Tool::Select {
-            hit.map(|h| h.index)
-        } else {
-            None
+    fn refresh_hover_hit(&mut self, at: WorldPos) {
+        let hit = self.pick(at);
+        let is_select = self.tool == Tool::Select;
+        self.view.hover.hit = hit.is_some();
+        self.view.hover.index = hit.filter(|_| is_select).map(|h| h.index);
+    }
+
+    pub fn pointer_down(
+        &mut self,
+        at: impl Into<WorldPos>,
+        screen: (f32, f32),
+        shift: bool,
+        pan_mod: bool,
+    ) {
+        let at = at.into();
+        let pt = self.snap_pt(at.rounded());
+        self.refresh_hover_hit(at);
+        if matches!(self.drag, Some(Drag::PlaceClone { .. })) {
+            if !pan_mod {
+                self.place_clones(pt);
+            }
+            return;
+        }
+        if pan_mod {
+            self.begin_pan(screen);
+            return;
+        }
+        match self.tool {
+            Tool::Select => self.press_select(at, screen, shift),
+            Tool::Pan => self.begin_pan(screen),
+            Tool::Zoom => {
+                self.view.zoom = (self.view.zoom * ZOOM_TOOL_FACTOR).min(ZOOM_MAX_WHEEL);
+            }
+            Tool::Component => {
+                self.insert_pending_component(pt);
+            }
+            Tool::Pin => self.insert_new(Primitive::pin(pt, self.layer)),
+            Tool::Connection => self.insert_new(Primitive::connection(pt, self.layer)),
+            Tool::PcbPad => self.insert_new(self.new_pad(pt)),
+            Tool::Text => self.insert_new(self.new_text(pt, self.pending_text.clone())),
+            Tool::Line
+            | Tool::Rect
+            | Tool::Ellipse
+            | Tool::PcbTrack
+            | Tool::PcbBoard
+            | Tool::Ruler
+            | Tool::Poly
+            | Tool::Bezier => self.press_draft(pt),
+        }
+    }
+
+    fn insert_new(&mut self, p: Primitive) {
+        self.push_undo();
+        self.doc.insert(p);
+    }
+
+    fn new_pad(&self, pos: Point) -> Primitive {
+        let pad = &self.doc.defaults.pad;
+        Primitive::PcbPad(PcbPad {
+            pos,
+            dx: pad.dx,
+            dy: pad.dy,
+            hole: pad.hole,
+            style: pad.style,
+            layer: self.layer,
+            access: PadAccess::Both,
+            label_id: None,
+        })
+    }
+
+    pub(super) fn new_text(&self, pos: Point, text: String) -> Primitive {
+        let defaults = &self.doc.defaults.text;
+        Primitive::Text(Text {
+            pos,
+            sy: defaults.sy,
+            sx: defaults.sx,
+            angle: 0,
+            style: defaults.style,
+            layer: self.layer,
+            font: defaults.font.clone(),
+            text,
+            simple: false,
+            label_id: None,
+        })
+    }
+
+    fn begin_pan(&mut self, screen: (f32, f32)) {
+        self.drag = Some(Drag::Pan {
+            start_screen: screen,
+            pan0: self.view.pan,
+        });
+    }
+
+    fn press_select(&mut self, at: WorldPos, screen: (f32, f32), shift: bool) {
+        let Some(Hit { index, handle }) = self.pick(at) else {
+            self.begin_marquee(screen, shift);
+            return;
         };
+        let selected = &mut self.view.selected;
+        if !selected.contains(&index) {
+            if !shift {
+                selected.clear();
+            }
+            selected.push(index);
+        }
+        self.begin_drag_checkpoint();
+        if let Some(handle) = handle {
+            self.drag = Some(Drag::Handle { index, handle });
+            // The handle stays put until the pointer moves, even if the pitch changes.
+            self.view.hover.pointer = None;
+        } else {
+            self.drag = Some(Drag::Move {
+                grab: at.rounded(),
+                offset: Point::ZERO,
+                duplicate: false,
+            });
+            emit_edit(self, EditEvent::MoveDragBegin);
+        }
     }
 
     /// Start a selection marquee at `screen`, even if a primitive is under the cursor.
@@ -42,13 +169,12 @@ impl Editor {
             return;
         }
         if !shift {
-            self.selected.clear();
+            self.view.selected.clear();
         }
-        let kept = self.selected.clone();
         self.drag = Some(Drag::Marquee {
             start: screen,
             current: screen,
-            kept,
+            kept: self.view.selected.clone(),
         });
         self.apply_marquee_hits();
     }
@@ -62,404 +188,137 @@ impl Editor {
         else {
             return;
         };
-        let (start, current, kept) = (*start, *current, kept.clone());
-        let a = self.screen_to_world(start.0, start.1);
-        let b = self.screen_to_world(current.0, current.1);
-        let extra = marquee_select(&self.doc.primitives, &self.libs, &self.doc.layers, a, b);
-        self.selected.clear();
-        self.selected.extend(kept);
-        for i in extra {
-            if !self.selected.contains(&i) {
-                self.selected.push(i);
-            }
-        }
+        let a = self.screen_to_world(start.0, start.1).rounded();
+        let b = self.screen_to_world(current.0, current.1).rounded();
+        let hits = marquee_select(&self.doc.primitives, &self.libs, &self.doc.layers, a, b);
+        let added = hits.into_iter().filter(|i| !kept.contains(i));
+        self.view.selected = kept.iter().copied().chain(added).collect();
     }
 
-    /// Translation of a move drag from `grab` to `world`. Both ends snap the same way, so
-    /// changing the pitch mid-drag does not make the selection jump away from the pointer.
-    fn move_offset(&self, grab: Point, world: Point) -> Point {
-        let (from, to) = (self.snap_pt(grab), self.snap_pt(world));
-        Point::new(to.x - from.x, to.y - from.y)
-    }
-
-    pub fn pointer_down(&mut self, world: Point, screen: (f32, f32), shift: bool, pan_mod: bool) {
-        self.pointer_down_at(
-            world.x as f64,
-            world.y as f64,
-            world,
-            screen,
-            shift,
-            pan_mod,
-        );
-    }
-
-    pub fn pointer_down_at(
-        &mut self,
-        hx: f64,
-        hy: f64,
-        world: Point,
-        screen: (f32, f32),
-        shift: bool,
-        pan_mod: bool,
-    ) {
-        let pt = self.snap_pt(world);
-        self.refresh_hover_hit(hx, hy);
-        if matches!(&self.drag, Some(Drag::PlaceClone { .. })) {
-            if !pan_mod {
-                self.place_pending_clone_at(pt);
+    /// Corners of the marquee, in canvas pixels.
+    pub fn marquee_screen_rect(&self) -> Option<(f32, f32, f32, f32)> {
+        match &self.drag {
+            Some(Drag::Marquee { start, current, .. }) => {
+                Some((start.0, start.1, current.0, current.1))
             }
-            return;
+            _ => None,
         }
-        if pan_mod || self.tool == Tool::Pan {
-            self.drag = Some(Drag::Pan {
-                start_screen: screen,
-                pan0: self.pan,
-            });
-            return;
-        }
-        match self.tool {
-            Tool::Select => {
-                if let Some(hit) = self.pick_at(hx, hy) {
-                    if !shift && !self.selected.contains(&hit.index) {
-                        self.selected.clear();
-                    }
-                    if !self.selected.contains(&hit.index) {
-                        self.selected.push(hit.index);
-                    }
-                    if let Some(h) = hit.handle {
-                        self.begin_drag_checkpoint();
-                        self.drag = Some(Drag::Handle {
-                            index: hit.index,
-                            handle: h,
-                        });
-                        // The handle stays put until the pointer moves, even if the pitch changes.
-                        self.pointer = None;
-                    } else {
-                        self.begin_drag_checkpoint();
-                        self.drag = Some(Drag::Move {
-                            grab: world,
-                            offset: Point::new(0, 0),
-                            duplicate: false,
-                        });
-                        crate::ext::emit_edit(self, crate::ext::EditEvent::MoveDragBegin);
-                    }
-                } else {
-                    self.begin_marquee(screen, shift);
-                }
-            }
-            Tool::Pin => {
-                self.push_undo();
-                self.doc.insert(Primitive::pin(pt, self.layer));
-            }
-            Tool::Connection => {
-                self.push_undo();
-                self.doc.insert(Primitive::Connection(Connection {
-                    pos: pt,
-                    layer: self.layer,
-                }));
-            }
-            Tool::PcbPad => {
-                self.push_undo();
-                self.doc.insert(Primitive::PcbPad(PcbPad {
-                    pos: pt,
-                    dx: self.doc.defaults.pad.dx,
-                    dy: self.doc.defaults.pad.dy,
-                    hole: self.doc.defaults.pad.hole,
-                    style: self.doc.defaults.pad.style,
-                    layer: self.layer,
-                    access: PadAccess::Both,
-                    label_id: None,
-                }));
-            }
-            Tool::Text => {
-                self.push_undo();
-                let text = &self.doc.defaults.text;
-                self.doc.insert(Primitive::Text(Text {
-                    pos: pt,
-                    sy: text.sy,
-                    sx: text.sx,
-                    angle: 0,
-                    style: text.style,
-                    layer: self.layer,
-                    font: text.font.clone(),
-                    text: self.pending_text.clone(),
-                    simple: false,
-                    label_id: None,
-                }));
-            }
-            Tool::Component => {
-                let _ = self.insert_pending_component_at(pt);
-            }
-            Tool::Zoom => {
-                self.zoom = (self.zoom * ZOOM_TOOL_FACTOR).min(ZOOM_MAX_WHEEL);
-            }
-            Tool::Line
-            | Tool::Rect
-            | Tool::Ellipse
-            | Tool::PcbTrack
-            | Tool::PcbBoard
-            | Tool::Ruler => {
-                if let Some(d) = self.draft.as_mut() {
-                    Self::set_draft_endpoint(d, pt);
-                } else {
-                    self.draft = Some(Draft {
-                        tool: self.tool,
-                        points: vec![pt],
-                    });
-                }
-            }
-            Tool::Poly | Tool::Bezier => {
-                if let Some(d) = self.draft.as_mut() {
-                    d.points.push(pt);
-                } else {
-                    self.draft = Some(Draft {
-                        tool: self.tool,
-                        points: vec![pt],
-                    });
-                }
-            }
-            Tool::Pan => {}
-        }
-    }
-
-    pub fn pointer_move(&mut self, world: Point, screen: (f32, f32)) {
-        self.pointer_move_at(world.x as f64, world.y as f64, world, screen);
     }
 
     /// Move the pointer over `pane`, in focus or not, and off the other one.
     pub fn pointer_move_on_pane(&mut self, pane: usize, screen: (f32, f32)) {
-        let pane = self.pane_or_first(pane);
-        if pane == self.active_pane() {
-            self.panes[1 - pane].clear_hover();
-        } else {
-            self.clear_hover();
-        }
         self.with_pane(pane, |ed| {
-            let (x, y) = ed.screen_to_world_xy(screen.0, screen.1);
-            let world = ed.screen_to_world(screen.0, screen.1);
-            ed.pointer_move_at(x, y, world, screen);
+            ed.view.other_mut().hover = Default::default();
+            ed.pointer_move(ed.screen_to_world(screen.0, screen.1), screen);
         });
     }
 
-    pub fn pointer_move_at(&mut self, hx: f64, hy: f64, world: Point, screen: (f32, f32)) {
-        let pt = self.snap_pt(world);
-        self.pointer = Some(screen);
-        self.hover = Some(pt);
-        if self.drag.is_none() {
-            self.refresh_hover_hit(hx, hy);
+    pub fn pointer_move(&mut self, at: impl Into<WorldPos>, screen: (f32, f32)) {
+        let at = at.into();
+        let pt = self.snap_pt(at.rounded());
+        self.view.hover.pointer = Some(screen);
+        self.view.hover.at = Some(pt);
+        if let Some(draft) = &mut self.draft {
+            draft.follow(pt);
         }
-        if let Some(d) = &mut self.draft {
-            if d.tool.is_two_point_draw() || d.tool == Tool::Ruler {
-                Self::set_draft_endpoint(d, pt);
-            } else if matches!(d.tool, Tool::Poly | Tool::Bezier) {
-                match d.points.len() {
-                    0 | 1 => d.points.push(pt),
-                    _ => {}
-                }
-            }
-        }
-        match &self.drag {
-            Some(Drag::Move {
-                grab,
-                offset,
-                duplicate,
-            }) => {
-                let duplicate = *duplicate;
-                let target = self.move_offset(*grab, world);
-                let delta = Point::new(target.x - offset.x, target.y - offset.y);
-                if delta != Point::new(0, 0) {
-                    if !duplicate {
-                        self.translate_selected(delta);
-                    }
-                    if let Some(Drag::Move { offset, .. }) = &mut self.drag {
-                        *offset = target;
-                    }
-                    if !duplicate {
-                        crate::ext::emit_edit(self, crate::ext::EditEvent::MoveDragChange);
-                    }
-                }
+        match &mut self.drag {
+            None => self.refresh_hover_hit(at),
+            Some(Drag::Move { .. }) => self.move_selected(at.rounded()),
+            Some(Drag::PlaceClone { .. }) => self.move_clones(pt),
+            Some(Drag::Marquee { current, .. }) => {
+                *current = screen;
+                self.apply_marquee_hits();
             }
             Some(Drag::Handle { index, handle }) => {
-                let (i, h) = (*index, *handle);
-                if let Some(p) = self.doc.primitives.get_mut(i) {
-                    p.set_control_point(h, pt);
+                if let Some(p) = self.doc.primitives.get_mut(*index) {
+                    p.set_control_point(*handle, pt);
                 }
             }
             Some(Drag::Pan { start_screen, pan0 }) => {
-                self.pan = (
+                self.view.pan = (
                     pan0.0 + (screen.0 - start_screen.0),
                     pan0.1 + (screen.1 - start_screen.1),
                 );
             }
+        }
+    }
+
+    pub fn pointer_up(&mut self, at: impl Into<WorldPos>) {
+        let at = at.into();
+        match self.drag {
+            // The clones follow the pointer until the next click.
+            Some(Drag::PlaceClone { .. }) => return,
             Some(Drag::Marquee { .. }) => {
-                if let Some(Drag::Marquee { current, .. }) = &mut self.drag {
-                    *current = screen;
-                }
                 self.apply_marquee_hits();
+                self.drag = None;
             }
-            Some(Drag::PlaceClone { .. }) => self.move_place_clone(pt),
+            Some(Drag::Move { .. }) => {
+                self.finish_move(at.rounded());
+                emit_edit(self, EditEvent::MoveDragEnd);
+                self.commit_drag_checkpoint();
+            }
+            Some(Drag::Handle { .. } | Drag::Pan { .. }) | None => {
+                self.drag = None;
+                self.commit_drag_checkpoint();
+            }
+        }
+        self.release_draft(self.snap_pt(at.rounded()));
+        self.refresh_hover_hit(at);
+    }
+
+    /// Right-click: rotate while dragging/placing, otherwise the caller shows the context menu.
+    pub fn right_click(&mut self, world: Point) -> bool {
+        match &mut self.drag {
+            Some(Drag::Move { .. }) => {
+                let pivot = self.snap_pt(world);
+                self.view.hover.at = Some(pivot);
+                self.rotate_selected_around(pivot);
+                return true;
+            }
+            Some(Drag::PlaceClone { .. }) => {
+                let pivot = self.snap_pt(world);
+                self.view.hover.at = Some(pivot);
+                self.rotate_clones(pivot);
+                return true;
+            }
+            Some(Drag::Marquee { kept, .. }) => {
+                self.view.selected = std::mem::take(kept);
+                self.drag = None;
+                return true;
+            }
+            Some(Drag::Handle { .. } | Drag::Pan { .. }) => return true,
             None => {}
         }
-    }
-
-    pub fn pointer_up(&mut self, world: Point) {
-        self.pointer_up_at(world.x as f64, world.y as f64, world);
-    }
-
-    pub fn pointer_up_at(&mut self, hx: f64, hy: f64, world: Point) {
-        let pt = self.snap_pt(world);
-        if matches!(&self.drag, Some(Drag::PlaceClone { .. })) {
-            return;
-        }
-        if matches!(&self.drag, Some(Drag::Marquee { .. })) {
-            self.apply_marquee_hits();
-        }
-        let was_move_drag = matches!(&self.drag, Some(Drag::Move { .. }));
-        match self.drag.take() {
-            Some(Drag::Marquee { .. }) => {
-                self.drag_checkpoint = None;
-                self.refresh_hover_hit(hx, hy);
-                return;
-            }
-            Some(Drag::Move {
-                grab,
-                duplicate: true,
-                ..
-            }) => {
-                let offset = self.move_offset(grab, world);
-                if offset != Point::new(0, 0) {
-                    self.insert_translated_clones(offset.x, offset.y);
-                }
-            }
-            _ => {}
-        }
-        if was_move_drag {
-            crate::ext::emit_edit(self, crate::ext::EditEvent::MoveDragEnd);
-        }
-        self.commit_drag_checkpoint();
-        if let Some(d) = self.draft.take() {
-            if d.tool.is_two_point_draw() {
-                if !self.commit_two_point_draft(&d) {
-                    if let Some(&start) = d.points.first() {
-                        self.draft = Some(Draft {
-                            tool: d.tool,
-                            points: vec![start],
-                        });
-                    }
-                }
-            } else {
-                match d.tool {
-                    Tool::Ruler => {
-                        if d.points.len() >= 2 && d.points[0] != d.points[1] {
-                            self.ruler_segments.push((d.points[0], d.points[1]));
-                        } else {
-                            self.draft = Some(d);
-                        }
-                    }
-                    Tool::Poly => {
-                        let mut pts = d.points;
-                        pts.push(pt);
-                        if pts.len() >= 2 {
-                            self.draft = Some(Draft {
-                                tool: Tool::Poly,
-                                points: pts,
-                            });
-                        }
-                    }
-                    Tool::Bezier => {
-                        let mut pts = d.points;
-                        pts.push(pt);
-                        let ready = pts.len() >= 4;
-                        self.draft = Some(Draft {
-                            tool: Tool::Bezier,
-                            points: pts.clone(),
-                        });
-                        if ready {
-                            self.push_undo();
-                            self.doc.insert(Primitive::Bezier(Bezier {
-                                p0: pts[0],
-                                p1: pts[1],
-                                p2: pts[2],
-                                p3: pts[3],
-                                layer: self.layer,
-                            }));
-                            self.draft = None;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        self.refresh_hover_hit(hx, hy);
-    }
-
-    fn set_draft_endpoint(d: &mut Draft, pt: Point) {
-        if d.points.len() < 2 {
-            d.points.push(pt);
+        if self.tool == Tool::Ruler {
+            self.cancel_draft();
+            self.ruler_segments.clear();
+        } else if self.draft.is_some() {
+            self.cancel_draft();
+        } else if self.placing_component() {
+            self.pending_rotations = (self.pending_rotations + 1) % 4;
         } else {
-            d.points[1] = pt;
-        }
-    }
-
-    fn commit_two_point_draft(&mut self, d: &Draft) -> bool {
-        if d.points.len() < 2 || d.points[0] == d.points[1] {
             return false;
         }
-        let a = d.points[0];
-        let b = d.points[1];
-        let prim = match d.tool {
-            Tool::Line => Primitive::Line(Line {
-                a,
-                b,
-                layer: self.layer,
-            }),
-            Tool::Rect => Primitive::Rect(Rect {
-                a,
-                b,
-                filled: self.doc.defaults.rect.filled,
-                layer: self.layer,
-            }),
-            Tool::PcbBoard => Primitive::PcbBoard(PcbBoard {
-                a,
-                b,
-                filled: self.doc.defaults.board.filled,
-                layer: self.layer,
-            }),
-            Tool::Ellipse => Primitive::Ellipse(Ellipse {
-                a,
-                b,
-                filled: self.doc.defaults.ellipse.filled,
-                layer: self.layer,
-            }),
-            Tool::PcbTrack => Primitive::PcbTrack(PcbTrack {
-                a,
-                b,
-                width: self.doc.defaults.track_width,
-                layer: self.layer,
-            }),
-            _ => return false,
-        };
-        self.push_undo();
-        self.doc.insert(prim);
         true
     }
 
-    pub fn finish_poly(&mut self) {
-        if let Some(d) = self.draft.take() {
-            if d.tool == Tool::Poly && d.points.len() >= 2 {
-                self.push_undo();
-                self.doc.insert(Primitive::Poly(Poly {
-                    pts: d.points,
-                    filled: self.doc.defaults.poly.filled,
-                    layer: self.layer,
-                }));
-            }
+    /// Select what the context menu is about.
+    pub fn prepare_context_menu(&mut self, at: impl Into<WorldPos>) {
+        let at = at.into();
+        self.view.hover.at = Some(self.snap_pt(at.rounded()));
+        match self.pick(at) {
+            Some(hit) if self.view.selected.contains(&hit.index) => {}
+            hit => self.view.selected = hit.map(|h| h.index).into_iter().collect(),
         }
     }
 
-    pub fn cancel_draft(&mut self) {
-        self.draft = None;
-        self.drag = None;
-        self.commit_drag_checkpoint();
+    /// True while the scene must follow the pointer (drag, draft, or component to place).
+    pub fn scene_follows_pointer(&self) -> bool {
+        self.gesture_in_progress() || self.placing_component()
+    }
+
+    /// True while a drag or a draft ties the pointer to the pane where it started.
+    pub fn gesture_in_progress(&self) -> bool {
+        self.drag.is_some() || self.draft.is_some()
     }
 }

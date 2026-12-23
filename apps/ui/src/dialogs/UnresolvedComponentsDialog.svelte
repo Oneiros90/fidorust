@@ -1,48 +1,37 @@
 <script lang="ts">
 	import { getAppSession } from '../app/appContext';
+	import type { UnresolvedComponent } from '../app/dialogs.svelte';
 	import Modal from './Modal.svelte';
 
+	let { items }: { items: UnresolvedComponent[] } = $props();
+
 	const app = getAppSession();
-	const dialog = $derived(app.dialogs.dialog);
-	const items = $derived(dialog?.kind === 'unresolvedComponents' ? dialog.items : []);
 </script>
 
 <Modal
 	title={app.t.unresolvedComponentsTitle}
-	titleId="unresolved-components-title"
 	maxWidth="520px"
 	overflow="hidden"
-	onClose={() => app.dialogs.close()}
-	onSubmit={() => app.dialogs.close()}
-	ignoreEnterOnButton={false}
+	onSubmit={app.dialogs.close}
 >
-	<p>{app.t.unresolvedComponentsBody}</p>
-	<ul class="list">
-		{#each items as item (item.name)}
+	<p class="dialog-text">{app.t.unresolvedComponentsBody}</p>
+	<ul>
+		{#each items as { name, count } (name)}
 			<li>
-				<span class="name">{item.name}</span>
-				{#if item.count > 1}
-					<span class="count"
-						>{app.t.unresolvedComponentTimes.replace('{n}', String(item.count))}</span
-					>
+				<span class="name">{name}</span>
+				{#if count > 1}
+					<span class="count">{app.t.unresolvedComponentTimes.replace('{n}', String(count))}</span>
 				{/if}
 			</li>
 		{/each}
 	</ul>
 	{#snippet actions()}
-		<div class="dialog-actions">
-			<button type="button" class="primary" onclick={() => app.dialogs.close()}>{app.t.ok}</button>
-		</div>
+		<button type="button" class="primary" onclick={app.dialogs.close}>{app.t.ok}</button>
 	{/snippet}
 </Modal>
 
 <style>
-	p {
-		margin: 0 0 12px;
-		font-size: 13px;
-		line-height: 1.45;
-	}
-	.list {
+	ul {
 		margin: 0 0 16px;
 		padding: 0;
 		list-style: none;

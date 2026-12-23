@@ -8,10 +8,10 @@
 	const app = getAppSession();
 </script>
 
-<MenuItem label={app.t.renameLibrary} onclick={() => app.beginRenameSection(name)} />
+<MenuItem label={app.t.renameLibrary} onclick={() => app.ui.rename({ kind: 'section', name })} />
 <MenuSeparator />
 <MenuItem
 	label={app.t.deleteLibrary}
 	title={app.t.deleteSectionHint}
-	onclick={() => app.deleteSection(name)}
+	onclick={() => app.library.deleteSection(name)}
 />

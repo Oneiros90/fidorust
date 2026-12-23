@@ -1,223 +1,162 @@
 //! Create, rename, delete, and move component definitions.
 
-use super::is_valid_component_key;
-use super::Editor;
-use crate::document::Document;
+use crate::editor::Editor;
 use crate::labels::compact_label_ids;
 use crate::library::{
-    component_full_name, embed_user_component, embed_user_components_in_primitives,
-    explode_named_everywhere, rewrite_component_names, rewrite_component_names_in_libs,
-    translate_primitives, ComponentDef, LibraryKind, LibrarySet,
+    component_full_name, embed_user_components, explode_components, placed_names, ComponentDef,
+    LibraryKind, Renames,
 };
-use crate::primitive::{ComponentRef, Primitive};
+use crate::primitive::{component_names, translate, ComponentRef, Primitive};
 use crate::COMPONENT_ORIGIN;
 
-fn document_references_name(doc: &Document, name: &str) -> bool {
-    doc.sheets.iter().any(|sheet| {
-        sheet
-            .primitives
-            .iter()
-            .any(|p| matches!(p, Primitive::Component(c) if c.name.eq_ignore_ascii_case(name)))
-    })
-}
-
-fn project_nested_references_name(libs: &LibrarySet, name: &str) -> bool {
-    libs.project().is_some_and(|project| {
-        project.components.iter().any(|def| {
-            def.primitives
-                .iter()
-                .any(|p| matches!(p, Primitive::Component(c) if c.name.eq_ignore_ascii_case(name)))
-        })
-    })
+/// The key ends an `MC` name and comes first in the `[key title]` line of a library.
+fn is_valid_component_key(key: &str) -> bool {
+    !key.is_empty() && !key.contains(|c: char| matches!(c, '.' | '[' | ']') || c.is_whitespace())
 }
 
 impl Editor {
+    /// Turn the selection into a component of the library `stem`, with an instance in its place.
+    /// Returns stem and key.
     pub fn create_component_from_selection(
         &mut self,
         stem: &str,
-        display_name: &str,
+        title: &str,
     ) -> Option<(String, String)> {
-        if self.selected.is_empty() {
-            return None;
-        }
-        self.libs.ensure_user_libraries();
-        let writable = self.libs.library(stem).is_some_and(|l| l.writable());
-        if !writable {
-            return None;
-        }
-        let bb = self.doc.selected_aabb(&self.selected, &self.libs);
+        self.libs.ensure_project();
+        let is_user_library = match self.libs.library(stem)?.kind {
+            LibraryKind::Builtin => return None,
+            kind => kind == LibraryKind::Local,
+        };
+        let bb = self.doc.aabb_at(&self.view.selected, &self.libs);
         if bb.is_empty() {
             return None;
         }
         self.push_project_undo();
-        let origin = bb.min;
-        let set: std::collections::HashSet<usize> = self.selected.iter().copied().collect();
-        let mut body = Vec::new();
-        let mut remaining = Vec::new();
-        let mut from = Vec::new();
-        for (i, p) in self.doc.primitives.iter().enumerate() {
-            if set.contains(&i) {
-                body.push(p.clone());
-            } else {
-                remaining.push(p.clone());
-                from.push(i);
-            }
-        }
+        let (body, from) = self.take_selected();
+        let mut primitives: Vec<Primitive> = body;
         // A label left on one side of the new component is no longer tied.
-        compact_label_ids(&mut body);
-        compact_label_ids(&mut remaining);
-        translate_primitives(
-            &mut body,
-            COMPONENT_ORIGIN.x - origin.x,
-            COMPONENT_ORIGIN.y - origin.y,
-        );
+        compact_label_ids(&mut primitives);
+        compact_label_ids(&mut self.doc.primitives);
+        translate(&mut primitives, COMPONENT_ORIGIN - bb.min);
+
         let lib = self.libs.library_mut(stem)?;
         let key = lib.next_key();
-        let name = lib.unique_display_name(display_name);
+        let name = component_full_name(stem, &key);
+        let to_embed: Vec<String> = if is_user_library {
+            vec![name.clone()]
+        } else {
+            component_names(&primitives).map(str::to_string).collect()
+        };
         lib.components.push(ComponentDef {
             key: key.clone(),
-            name,
+            name: lib.unique_display_name(title),
             category: String::new(),
-            primitives: body,
+            primitives,
         });
         self.bump_libs_rev();
-        let full = component_full_name(stem, &key);
-        let dest_is_local = self
-            .libs
-            .library(stem)
-            .is_some_and(|l| l.kind == LibraryKind::Local);
-        let instance_name = if dest_is_local {
-            embed_user_component(&full, &mut self.libs).unwrap_or(full)
-        } else {
-            let mut body = self
-                .libs
-                .library(stem)
-                .and_then(|l| l.find(&key))
-                .map(|d| d.primitives.clone())
-                .unwrap_or_default();
-            embed_user_components_in_primitives(&mut body, &mut self.libs);
-            full
-        };
-        remaining.push(Primitive::Component(ComponentRef {
-            pos: origin,
-            rotations: 0,
-            mirrored: false,
-            name: instance_name,
-            standard: false,
+        let renames = embed_user_components(&mut self.libs, &to_embed);
+        let instance = ComponentRef {
             layer: self.layer,
             use_component_layers: false,
-            label_id: None,
-        }));
-        let new_index = remaining.len() - 1;
-        self.doc.primitives = remaining;
+            ..ComponentRef::new(renames.get(&name).unwrap_or(&name), bb.min)
+        };
         self.reindex_selections(&from);
-        self.selected = vec![new_index];
+        self.view.selected = vec![self.doc.insert(Primitive::Component(instance))];
         Some((stem.to_string(), key))
     }
 
-    pub fn rename_component(&mut self, stem: &str, key: &str, new_name: &str) -> bool {
-        let name = new_name.trim();
-        if name.is_empty() {
-            return false;
+    /// Take the selection off the sheet. Returns it, and the indices that the primitives left
+    /// there had.
+    fn take_selected(&mut self) -> (Vec<Primitive>, Vec<usize>) {
+        let selected: std::collections::HashSet<usize> =
+            self.view.selected.iter().copied().collect();
+        let mut taken = Vec::new();
+        let mut from = Vec::new();
+        let prims = std::mem::take(&mut self.doc.primitives);
+        for (i, p) in prims.into_iter().enumerate() {
+            if selected.contains(&i) {
+                taken.push(p);
+            } else {
+                self.doc.primitives.push(p);
+                from.push(i);
+            }
         }
-        let Some(lib) = self.libs.library(stem) else {
-            return false;
-        };
-        if !lib.writable() {
-            return false;
-        }
-        let Some(def) = lib.find(key) else {
-            return false;
-        };
-        if def.name == name {
-            return false;
-        }
-        self.push_project_undo();
-        if let Some(def) = self.libs.library_mut(stem).and_then(|l| l.find_mut(key)) {
-            def.name = name.to_string();
-            self.bump_libs_rev();
-            true
-        } else {
-            false
-        }
+        (taken, from)
     }
 
-    pub fn rename_component_key(&mut self, stem: &str, key: &str, new_key: &str) -> bool {
-        let new_key = new_key.trim();
-        if !is_valid_component_key(new_key) {
-            return false;
-        }
-        let Some(lib) = self.libs.library(stem) else {
-            return false;
-        };
-        if !lib.writable() || lib.find(key).is_none() {
-            return false;
-        }
-        if lib.find(key).is_some_and(|d| d.key == new_key) {
-            return false;
-        }
-        if lib
-            .components
-            .iter()
-            .any(|c| c.key.eq_ignore_ascii_case(new_key) && !c.key.eq_ignore_ascii_case(key))
-        {
+    /// Change the title of a component.
+    pub fn rename_component(&mut self, stem: &str, key: &str, title: &str) -> bool {
+        let title = title.trim();
+        let def = self.writable_def(stem, key);
+        if title.is_empty() || def.is_none_or(|def| def.name == title) {
             return false;
         }
         self.push_project_undo();
-        let old_full = component_full_name(stem, key);
-        let new_full = component_full_name(stem, new_key);
-        if let Some(def) = self.libs.library_mut(stem).and_then(|l| l.find_mut(key)) {
-            def.key = new_key.to_string();
-        } else {
+        let lib = self.libs.library_mut(stem);
+        if let Some(def) = lib.and_then(|lib| lib.find_mut(key)) {
+            def.name = title.to_string();
+        }
+        self.bump_libs_rev();
+        true
+    }
+
+    /// Change the key of a component, and with it the name in every `MC` line.
+    pub fn rename_component_key(&mut self, stem: &str, key: &str, new_key: &str) -> bool {
+        let new_key = new_key.trim();
+        let Some(def) = self.writable_def(stem, key) else {
+            return false;
+        };
+        let is_taken =
+            !key.eq_ignore_ascii_case(new_key) && self.writable_def(stem, new_key).is_some();
+        if !is_valid_component_key(new_key) || def.key == new_key || is_taken {
             return false;
         }
-        if old_full != new_full {
-            rewrite_component_names_in_libs(&mut self.libs, &old_full, &new_full);
-            self.doc.for_each_primitives_mut(|prims| {
-                rewrite_component_names(prims, &old_full, &new_full);
-            });
-            if let Some(session) = &mut self.component_edit {
-                session.saved_doc.for_each_primitives_mut(|prims| {
-                    rewrite_component_names(prims, &old_full, &new_full);
-                });
-                if session.stem.eq_ignore_ascii_case(stem) && session.key.eq_ignore_ascii_case(key)
-                {
-                    session.key = new_key.to_string();
-                }
-                if session
-                    .saved_pending
-                    .as_deref()
-                    .is_some_and(|p| p.eq_ignore_ascii_case(&old_full))
-                {
-                    session.saved_pending = Some(new_full.clone());
-                }
+        self.push_project_undo();
+        let lib = self.libs.library_mut(stem);
+        if let Some(def) = lib.and_then(|lib| lib.find_mut(key)) {
+            def.key = new_key.to_string();
+        }
+        let new_name = component_full_name(stem, new_key);
+        let renames = Renames::one(&component_full_name(stem, key), &new_name);
+        self.rename_everywhere(&renames);
+        let rename_pending = |pending: &mut Option<String>| {
+            if pending.as_deref().is_some_and(|p| renames.get(p).is_some()) {
+                *pending = Some(new_name.clone());
             }
-            if self
-                .pending_component
-                .as_deref()
-                .is_some_and(|p| p.eq_ignore_ascii_case(&old_full))
-            {
-                self.pending_component = Some(new_full);
+        };
+        rename_pending(&mut self.pending_component);
+        if let Some(session) = &mut self.component_edit {
+            session
+                .doc
+                .for_each_primitives_mut(|prims| renames.apply(prims));
+            rename_pending(&mut session.pending_component);
+            if session.stem.eq_ignore_ascii_case(stem) && session.key.eq_ignore_ascii_case(key) {
+                session.key = new_key.to_string();
             }
         }
         self.bump_libs_rev();
         true
     }
 
+    /// Rename the instances on the canvas and inside every library.
+    fn rename_everywhere(&mut self, renames: &Renames) {
+        self.doc
+            .for_each_primitives_mut(|prims| renames.apply(prims));
+        for lib in &mut self.libs.libraries {
+            renames.apply_to_library(lib);
+        }
+    }
+
+    /// Remove a component. Its instances become loose primitives.
     pub fn delete_component(&mut self, stem: &str, key: &str) -> bool {
-        let Some(lib) = self.libs.library(stem) else {
-            return false;
-        };
-        if !lib.writable() || lib.find(key).is_none() {
+        if self.writable_def(stem, key).is_none() {
             return false;
         }
         self.push_project_undo();
-        let full = component_full_name(stem, key);
-        self.doc.for_each_primitives_mut(|prims| {
-            explode_named_everywhere(prims, &mut self.libs, &full);
-        });
+        let name = component_full_name(stem, key);
+        explode_components(&mut self.doc, &mut self.libs, &[name]);
         if let Some(lib) = self.libs.library_mut(stem) {
-            lib.components.retain(|c| !c.key.eq_ignore_ascii_case(key));
+            lib.remove(key);
         }
         self.clear_all_selections();
         self.bump_libs_rev();
@@ -232,45 +171,42 @@ impl Editor {
         dest_stem: &str,
         section: &str,
     ) -> Vec<(String, String)> {
-        let dest_ok = self.libs.library(dest_stem).is_some_and(|dest| {
+        let dest = self.libs.library(dest_stem);
+        let accepts = dest.is_some_and(|dest| {
             dest.writable() && (section.is_empty() || dest.has_section(section))
         });
-        if !dest_ok {
+        if !accepts {
             return Vec::new();
         }
-        let movable: Vec<&(String, String)> = items
-            .iter()
-            .filter(|(stem, key)| {
-                self.libs.library(stem).is_some_and(|lib| {
-                    let elsewhere = !stem.eq_ignore_ascii_case(dest_stem);
-                    lib.writable()
-                        && lib
-                            .find(key)
-                            .is_some_and(|c| elsewhere || c.category != section)
-                })
-            })
-            .collect();
+        let is_elsewhere = |(stem, key): &&(String, String)| {
+            self.writable_def(stem, key)
+                .is_some_and(|def| !stem.eq_ignore_ascii_case(dest_stem) || def.category != section)
+        };
+        let movable: Vec<&(String, String)> = items.iter().filter(is_elsewhere).collect();
         if movable.is_empty() {
             return Vec::new();
         }
         self.push_project_undo();
-        let moved = movable
-            .into_iter()
-            .filter_map(|(stem, key)| {
-                let key = if stem.eq_ignore_ascii_case(dest_stem) {
-                    let def = self.libs.library_mut(stem)?.find_mut(key)?;
-                    def.category = section.to_string();
-                    def.key.clone()
-                } else {
-                    self.move_to_library(stem, key, dest_stem, section)?
-                };
-                Some((dest_stem.to_string(), key))
-            })
-            .collect();
+        let mut moved = Vec::new();
+        for (stem, key) in movable {
+            let key = if stem.eq_ignore_ascii_case(dest_stem) {
+                self.move_to_section(stem, key, section)
+            } else {
+                self.move_to_library(stem, key, dest_stem, section)
+            };
+            moved.extend(key.map(|key| (dest_stem.to_string(), key)));
+        }
         self.bump_libs_rev();
         moved
     }
 
+    fn move_to_section(&mut self, stem: &str, key: &str, section: &str) -> Option<String> {
+        let def = self.libs.library_mut(stem)?.find_mut(key)?;
+        def.category = section.to_string();
+        Some(def.key.clone())
+    }
+
+    /// Returns the key of the component in the library it is moved to.
     fn move_to_library(
         &mut self,
         stem: &str,
@@ -278,50 +214,55 @@ impl Editor {
         dest_stem: &str,
         section: &str,
     ) -> Option<String> {
-        let src_kind = self.libs.library(stem)?.kind;
-        let dest_kind = self.libs.library(dest_stem)?.kind;
-        let mut moved = self.libs.library(stem)?.find(key)?.clone();
-        let dest_key = {
-            let dest = self.libs.library(dest_stem)?;
-            if dest.find(&moved.key).is_none() {
-                moved.key.clone()
-            } else {
-                dest.next_key()
-            }
+        let source = self.libs.library(stem)?;
+        let dest = self.libs.library(dest_stem)?;
+        let def = source.find(key)?;
+        let dest_key = match dest.find(&def.key) {
+            None => def.key.clone(),
+            Some(_) => dest.next_key(),
         };
-        let old_full = component_full_name(stem, key);
-        let new_full = component_full_name(dest_stem, &dest_key);
-        moved.key = dest_key.clone();
-        moved.category = section.to_string();
-        let keep_src = src_kind == LibraryKind::Project
-            && dest_kind == LibraryKind::Local
-            && (document_references_name(&self.doc, &old_full)
-                || project_nested_references_name(&self.libs, &old_full));
-        if !keep_src {
-            if let Some(src) = self.libs.library_mut(stem) {
-                src.components.retain(|c| !c.key.eq_ignore_ascii_case(key));
-            }
+        let moved = ComponentDef {
+            key: dest_key.clone(),
+            category: section.to_string(),
+            ..def.clone()
+        };
+        let old_name = component_full_name(stem, key);
+        let new_name = component_full_name(dest_stem, &dest_key);
+        let (leaves_project, enters_project) = (
+            source.kind == LibraryKind::Project,
+            dest.kind == LibraryKind::Project,
+        );
+        // The drawing goes on using the components of the project library.
+        let is_needed = leaves_project
+            && placed_names(&self.doc, &self.libs).any(|name| name.eq_ignore_ascii_case(&old_name));
+
+        if !is_needed {
+            self.libs.library_mut(stem)?.remove(key);
         }
-        if let Some(dest) = self.libs.library_mut(dest_stem) {
-            dest.components.push(moved);
-        }
-        if dest_kind == LibraryKind::Local && src_kind == LibraryKind::Project {
-            // Catalog copy: drawing instances stay on project.*
-        } else if old_full != new_full {
-            self.doc.for_each_primitives_mut(|prims| {
-                rewrite_component_names(prims, &old_full, &new_full);
-            });
-            rewrite_component_names_in_libs(&mut self.libs, &old_full, &new_full);
-            if dest_kind == LibraryKind::Project {
-                let mut body = self
-                    .libs
-                    .library(dest_stem)
-                    .and_then(|l| l.find(&dest_key))
-                    .map(|d| d.primitives.clone())
-                    .unwrap_or_default();
-                embed_user_components_in_primitives(&mut body, &mut self.libs);
+        let nested: Vec<String> = component_names(&moved.primitives)
+            .map(str::to_string)
+            .collect();
+        self.libs.library_mut(dest_stem)?.components.push(moved);
+        if !leaves_project {
+            let renames = Renames::one(&old_name, &new_name);
+            self.rename_everywhere(&renames);
+            if enters_project {
+                embed_user_components(&mut self.libs, &nested);
             }
         }
         Some(dest_key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_valid_component_key;
+
+    #[test]
+    fn keys_fit_in_names_and_titles() {
+        assert!(is_valid_component_key("Rif70"));
+        for key in ["", "a.b", "a b", "a]", "[a", "a\tb"] {
+            assert!(!is_valid_component_key(key), "{key:?}");
+        }
     }
 }

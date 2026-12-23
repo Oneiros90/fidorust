@@ -1,75 +1,10 @@
-/** Property form field from WASM `selection_props_form_json()`. */
+/** Properties of what is selected, as `selection_props_form_json` gives them. */
 
 import type { Dict } from '../i18n';
+import { clampInt } from './num';
 
-export type PropFieldId =
-	| 'name'
-	| 'useComponentLayers'
-	| 'filled'
-	| 'layer'
-	| 'thickness'
-	| 'sizeX'
-	| 'sizeY'
-	| 'intDiam'
-	| 'padStyle'
-	| 'padReach'
-	| 'text'
-	| 'fontFace'
-	| 'fontHeight'
-	| 'fontWidth'
-	| 'rotationAngle'
-	| 'bold'
-	| 'italic'
-	| 'mirrored'
-	| 'underlined';
-
-export type PropFieldKind =
-	| { kind: 'bool' }
-	| { kind: 'int'; min: number; max: number }
-	| { kind: 'string' }
-	| { kind: 'layer' }
-	| { kind: 'padStyle' }
-	| { kind: 'padReach' }
-	| { kind: 'choice'; options: string[] };
-
-export type PropFieldValue =
-	| { state: 'unset' }
-	| { state: 'bool'; value: boolean }
-	| { state: 'int'; value: number }
-	| { state: 'string'; value: string }
-	| { state: 'layer'; value: number }
-	| { state: 'padStyle'; value: string }
-	| { state: 'padReach'; value: string };
-
-export type PropFormField = {
-	id: PropFieldId;
-	kind: PropFieldKind;
-	value: PropFieldValue;
-	readOnly?: boolean;
-};
-
-export type PropPatch = Partial<{
-	useComponentLayers: boolean;
-	filled: boolean;
-	layer: number;
-	thickness: number;
-	sizeX: number;
-	sizeY: number;
-	intDiam: number;
-	padStyle: string;
-	padReach: string;
-	text: string;
-	fontFace: string;
-	fontHeight: number;
-	fontWidth: number;
-	rotationAngle: number;
-	bold: boolean;
-	italic: boolean;
-	mirrored: boolean;
-	underlined: boolean;
-}>;
-
-export const fieldLabels: Record<PropFieldId, keyof Dict> = {
+/** Label of each property. */
+export const PROP_LABELS = {
 	name: 'propName',
 	useComponentLayers: 'propUseComponentLayers',
 	filled: 'propFilled',
@@ -89,61 +24,54 @@ export const fieldLabels: Record<PropFieldId, keyof Dict> = {
 	italic: 'propItalic',
 	mirrored: 'propMirrored',
 	underlined: 'propUnderlined'
+} as const satisfies Record<string, keyof Dict>;
+
+export type PropId = keyof typeof PROP_LABELS;
+
+export type PropKind =
+	| { kind: 'bool' | 'string' | 'layer' | 'padStyle' | 'padReach' }
+	| { kind: 'int'; min: number; max: number }
+	| { kind: 'choice'; options: string[] };
+
+/** `null` when it is not the same in all the objects selected. */
+export type PropValue = boolean | number | string | null;
+
+export type PropFormField = {
+	id: PropId;
+	kind: PropKind;
+	value: PropValue;
+	readOnly?: boolean;
 };
 
-const BOOL_IDS = [
-	'useComponentLayers',
-	'filled',
-	'bold',
-	'italic',
-	'mirrored',
-	'underlined'
-] as const;
-const INT_IDS = [
-	'thickness',
-	'sizeX',
-	'sizeY',
-	'intDiam',
-	'fontHeight',
-	'fontWidth',
-	'rotationAngle'
-] as const;
-const STRING_IDS = ['text', 'fontFace'] as const;
+export type PropValues = Partial<Record<PropId, PropValue>>;
 
-function isBoolId(id: PropFieldId): id is (typeof BOOL_IDS)[number] {
-	return (BOOL_IDS as readonly string[]).includes(id);
-}
-function isIntId(id: PropFieldId): id is (typeof INT_IDS)[number] {
-	return (INT_IDS as readonly string[]).includes(id);
-}
-function isStringId(id: PropFieldId): id is (typeof STRING_IDS)[number] {
-	return (STRING_IDS as readonly string[]).includes(id);
+/** Properties to change. */
+export type PropPatch = Partial<Record<PropId, boolean | number | string>>;
+
+type JsonField = Omit<PropFormField, 'value'> & {
+	value: { state: string; value?: boolean | number | string };
+};
+
+export function parsePropForm(json: string): PropFormField[] {
+	const fields: JsonField[] = JSON.parse(json);
+	return fields.map((field) => ({ ...field, value: field.value.value ?? null }));
 }
 
-export function parsePropForm(raw: string): PropFormField[] {
-	if (!raw || raw === '[]') return [];
-	try {
-		const arr = JSON.parse(raw) as PropFormField[];
-		return Array.isArray(arr) ? arr : [];
-	} catch {
-		return [];
-	}
+/** Value of a property from the text of its field: an empty one leaves it as it is. */
+export function parsePropValue({ kind }: PropKind, text: string): PropValue {
+	if (text === '') return null;
+	if (kind === 'bool') return text === 'true';
+	return kind === 'int' || kind === 'layer' ? Number(text) : text;
 }
 
-export function editStateToPatch(state: Partial<Record<PropFieldId, PropFieldValue>>): PropPatch {
+export function toPatch(fields: PropFormField[], values: PropValues): PropPatch {
 	const patch: PropPatch = {};
-	for (const id of Object.keys(state) as PropFieldId[]) {
-		const v = state[id];
-		if (!v || v.state === 'unset') continue;
-		if (v.state === 'bool' && isBoolId(id)) patch[id] = v.value;
-		else if (v.state === 'int' && isIntId(id)) patch[id] = v.value;
-		else if (v.state === 'string' && isStringId(id)) patch[id] = v.value;
-		else if (v.state === 'layer') {
-			const flag = state.useComponentLayers;
-			if (flag?.state === 'bool' && flag.value) continue;
-			patch.layer = v.value;
-		} else if (v.state === 'padStyle') patch.padStyle = v.value;
-		else if (v.state === 'padReach') patch.padReach = v.value;
+	for (const { id, kind } of fields) {
+		const value = values[id] ?? null;
+		// The name is that of the label, and is changed there.
+		if (value === null || id === 'name') continue;
+		if (id === 'layer' && values.useComponentLayers) continue;
+		patch[id] = kind.kind === 'int' ? clampInt(Number(value), kind.min, kind.max) : value;
 	}
 	return patch;
 }

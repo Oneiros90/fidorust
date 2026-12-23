@@ -1,246 +1,142 @@
-//! Component and library helpers used by the WASM façade.
+//! Components: placing, creating and changing them.
 
-use fidorust_core::parse::parse_library;
-use fidorust_core::serialize::serialize_library;
-use fidorust_core::LibraryKind;
-use fidorust_gpu::tessellate::{scene_to_thumb_svg, tessellate_primitives};
-use wasm_bindgen::JsValue;
+use fidorust_core::library::expand_component;
+use fidorust_core::{Transform, COMPONENT_ORIGIN};
+use fidorust_gpu::{cursor_svg, tessellate_primitives, thumb_svg, Scene};
+use serde::{Deserialize, Serialize};
+use wasm_bindgen::prelude::*;
 
-use crate::json::{
-    to_json, ComponentCursorDto, ComponentIdDto, UnresolvedComponentDto, UserLibBlob,
-};
-use crate::{to_js, App};
+use crate::{to_json, App};
 
-pub(crate) fn set_pending_component(app: &mut App, name: &str) {
-    app.editor.set_pending_component(Some(name.to_string()));
-    app.editor.adopt_component_tool();
-    app.editor.clear_hover();
+/// Pixels.
+const PREVIEW_SIZE: f32 = 40.0;
+
+/// A component definition: the library it is in and its key there.
+#[derive(Serialize, Deserialize)]
+struct ComponentId {
+    stem: String,
+    key: String,
 }
 
-pub(crate) fn place_component_at(app: &mut App, name: &str, sx: f32, sy: f32) {
-    if app.editor.pending_component() != Some(name) {
-        app.editor.set_pending_component(Some(name.to_string()));
-    }
-    app.editor.adopt_component_tool();
-    let w = app.editor.screen_to_world(sx, sy);
-    app.editor.place_dropped_component(w);
-}
-
-pub(crate) fn split_selected_components(app: &mut App) {
-    app.editor.split_selected_components();
-}
-
-pub(crate) fn component_preview_svg(app: &App, name: &str) -> String {
-    let scene = component_scene(app, name);
-    scene_to_thumb_svg(&scene, 40.0)
-}
-
-pub(crate) fn component_cursor_json(app: &App, name: &str) -> String {
-    use fidorust_core::COMPONENT_ORIGIN;
-    use fidorust_gpu::scene_to_cursor_svg;
-    let scene = component_scene(app, name);
-    let cur = scene_to_cursor_svg(&scene, COMPONENT_ORIGIN);
-    to_json(
-        &ComponentCursorDto {
-            svg: cur.svg,
-            ox: cur.ox,
-            oy: cur.oy,
-            w: cur.w,
-            h: cur.h,
-        },
-        "{}",
-    )
-}
-
-pub(crate) fn unresolved_components_json(app: &App) -> String {
-    let items: Vec<UnresolvedComponentDto> = app
-        .editor
-        .unresolved_components()
-        .into_iter()
-        .map(|(name, count)| UnresolvedComponentDto { name, count })
-        .collect();
-    to_json(&items, "[]")
-}
-
-pub(crate) fn library_json(app: &App) -> String {
-    to_json(&app.editor.libs().tree(), "[]")
-}
-
-pub(crate) fn user_libraries_json(app: &App) -> String {
-    to_json(&app.editor.libs().user_library_list(), "[]")
-}
-
-pub(crate) fn create_component_from_selection(
-    app: &mut App,
-    target: &str,
-    display_name: &str,
-) -> String {
-    match app
-        .editor
-        .create_component_from_selection(target, display_name)
-    {
-        Some((stem, key)) => to_json(&ComponentIdDto { stem, key }, "{}"),
-        None => String::new(),
+impl From<(String, String)> for ComponentId {
+    fn from((stem, key): (String, String)) -> Self {
+        Self { stem, key }
     }
 }
 
-pub(crate) fn enter_component_edit(app: &mut App, stem: &str, key: &str) -> bool {
-    let ok = app.editor.enter_component_edit(stem, key);
-    if ok {
-        app.editor.fit_view(app.width, app.height);
+impl App {
+    /// Artwork of a component, empty when no library has it.
+    fn component_scene(&self, name: &str) -> Scene {
+        let libs = self.editor.libs();
+        let Some((_, def)) = libs.lookup(name) else {
+            return Scene::default();
+        };
+        let artwork = expand_component(def, Transform::at(COMPONENT_ORIGIN), libs);
+        tessellate_primitives(&artwork, &self.editor.doc().layers)
     }
-    ok
 }
 
-pub(crate) fn edit_selected_component(app: &mut App) -> bool {
-    let ok = app.editor.edit_selected_component();
-    if ok {
-        app.editor.fit_view(app.width, app.height);
+#[wasm_bindgen]
+impl App {
+    pub fn component_preview_svg(&self, name: &str) -> String {
+        thumb_svg(&self.component_scene(name), PREVIEW_SIZE)
     }
-    ok
-}
 
-pub(crate) fn save_component_edit(app: &mut App) -> bool {
-    app.editor.save_component_edit()
-}
+    /// `{ svg, ox, oy, w, h }` in LU: what follows the pointer, which is at `(ox, oy)`.
+    pub fn component_cursor_json(&self, name: &str) -> String {
+        to_json(&cursor_svg(&self.component_scene(name), COMPONENT_ORIGIN))
+    }
 
-pub(crate) fn local_component_uses_nonzero_layers(app: &App, stem: &str, key: &str) -> bool {
-    app.editor.local_component_uses_nonzero_layers(stem, key)
-}
-
-pub(crate) fn editing_local_component_uses_nonzero_layers(app: &App) -> bool {
-    app.editor.editing_local_component_uses_nonzero_layers()
-}
-
-pub(crate) fn cancel_component_edit(app: &mut App) -> bool {
-    app.editor.cancel_component_edit()
-}
-
-pub(crate) fn rename_component(app: &mut App, stem: &str, key: &str, name: &str) -> bool {
-    app.editor.rename_component(stem, key, name)
-}
-
-pub(crate) fn rename_component_key(app: &mut App, stem: &str, key: &str, new_key: &str) -> bool {
-    app.editor.rename_component_key(stem, key, new_key)
-}
-
-pub(crate) fn delete_component(app: &mut App, stem: &str, key: &str) -> bool {
-    app.editor.delete_component(stem, key)
-}
-
-pub(crate) fn move_components(
-    app: &mut App,
-    items_json: &str,
-    dest_stem: &str,
-    section: &str,
-) -> String {
-    let items: Vec<ComponentIdDto> = serde_json::from_str(items_json).unwrap_or_default();
-    let items: Vec<(String, String)> = items.into_iter().map(|i| (i.stem, i.key)).collect();
-    let moved: Vec<ComponentIdDto> = app
-        .editor
-        .move_components(&items, dest_stem, section)
-        .into_iter()
-        .map(|(stem, key)| ComponentIdDto { stem, key })
-        .collect();
-    to_json(&moved, "[]")
-}
-
-pub(crate) fn load_user_libraries(app: &mut App, json: &str) {
-    let blobs: Vec<UserLibBlob> = serde_json::from_str(json).unwrap_or_default();
-    let mut libs = Vec::new();
-    for b in blobs {
-        if b.fcl.trim().is_empty() {
-            if !b.stem.is_empty() {
-                let mut lib = fidorust_core::Library::empty_user(
-                    b.stem,
-                    if b.title.is_empty() {
-                        "Library".into()
-                    } else {
-                        b.title
-                    },
-                );
-                lib.aliases = b.aliases;
-                libs.push(lib);
-            }
-            continue;
+    /// `[{ name, count }]` of the components that no library has.
+    pub fn unresolved_components_json(&self) -> String {
+        #[derive(Serialize)]
+        struct Unresolved {
+            name: String,
+            count: usize,
         }
-        if let Ok(mut lib) = parse_library(&b.fcl) {
-            if !b.stem.is_empty() {
-                lib.file_stem = b.stem;
-            }
-            if !b.title.is_empty() {
-                lib.name = b.title;
-            }
-            lib.aliases = b.aliases;
-            lib.kind = LibraryKind::Local;
-            lib.standard = false;
-            libs.push(lib);
-        }
+        let components = self.editor.unresolved_components().into_iter();
+        let components = components.map(|(name, count)| Unresolved { name, count });
+        to_json(&components.collect::<Vec<_>>())
     }
-    app.editor.load_user_libraries(libs);
-}
 
-pub(crate) fn user_libraries_blob(app: &App) -> String {
-    let blobs: Vec<UserLibBlob> = app
-        .editor
-        .libs()
-        .user_libraries()
-        .map(|lib| UserLibBlob {
-            stem: lib.file_stem.clone(),
-            title: lib.name.clone(),
-            fcl: serialize_library(lib),
-            aliases: lib.aliases.clone(),
-        })
-        .collect();
-    to_json(&blobs, "[]")
-}
+    /// Take a component from the libraries, to be placed with a click.
+    pub fn pick_component(&mut self, name: &str) {
+        self.editor.pick_component(name);
+        self.editor.clear_hover();
+    }
 
-pub(crate) fn create_user_library(app: &mut App, title: &str) -> String {
-    app.editor.create_user_library(title)
-}
+    /// Place a component dragged from the libraries on the pane in focus.
+    pub fn drop_component(&mut self, name: &str, sx: f32, sy: f32) {
+        let at = self.editor.screen_to_world(sx, sy);
+        self.editor.drop_component(name, at);
+    }
 
-pub(crate) fn import_library(app: &mut App, text: &str, filename: &str) -> Result<String, JsValue> {
-    let mut lib = parse_library(text).map_err(to_js)?;
-    lib.add_filename_alias(filename);
-    Ok(app.editor.import_library(lib))
-}
+    pub fn split_selected_components(&mut self) {
+        self.editor.split_selected_components();
+    }
 
-pub(crate) fn rename_library(app: &mut App, stem: &str, title: &str) -> String {
-    app.editor.rename_library(stem, title).unwrap_or_default()
-}
+    /// Replace the selection with a new component of a library. Returns `{ stem, key }`, empty
+    /// when it cannot be created.
+    pub fn create_component_from_selection(&mut self, stem: &str, name: &str) -> String {
+        let created = self.editor.create_component_from_selection(stem, name);
+        created.map_or(String::new(), |id| to_json(&ComponentId::from(id)))
+    }
 
-pub(crate) fn export_library_fcl(app: &App, stem: &str) -> String {
-    app.editor
-        .libs()
-        .library(stem)
-        .map(serialize_library)
-        .unwrap_or_default()
-}
+    /// Open the definition of a component in place of the project.
+    pub fn enter_component_edit(&mut self, stem: &str, key: &str) -> bool {
+        let entered = self.editor.enter_component_edit(stem, key);
+        if entered {
+            self.fit();
+        }
+        entered
+    }
 
-pub(crate) fn clear_project_library(app: &mut App) -> bool {
-    app.editor.clear_project_library()
-}
+    /// Like [`Self::enter_component_edit`], for the component selected.
+    pub fn edit_selected_component(&mut self) -> bool {
+        let entered = self.editor.edit_selected_component();
+        if entered {
+            self.fit();
+        }
+        entered
+    }
 
-pub(crate) fn remove_user_library(app: &mut App, stem: &str) -> bool {
-    app.editor.remove_user_library(stem)
-}
+    pub fn save_component_edit(&mut self) -> bool {
+        self.editor.save_component_edit()
+    }
 
-fn component_scene(app: &App, name: &str) -> fidorust_gpu::Scene {
-    use fidorust_core::geom::Transform;
-    use fidorust_core::library::expand_component;
-    use fidorust_core::COMPONENT_ORIGIN;
-    let Some((_, def)) = app.editor.libs().lookup(name) else {
-        return fidorust_gpu::Scene::default();
-    };
-    let prims = expand_component(
-        def,
-        Transform {
-            origin: COMPONENT_ORIGIN,
-            rotations: 0,
-            mirrored: false,
-        },
-        app.editor.libs(),
-        0,
-    );
-    tessellate_primitives(&prims, &app.editor.doc().layers)
+    pub fn cancel_component_edit(&mut self) -> bool {
+        self.editor.cancel_component_edit()
+    }
+
+    /// Whether a component of a user library is drawn on layers that another drawing may use for
+    /// something else.
+    pub fn local_component_uses_nonzero_layers(&self, stem: &str, key: &str) -> bool {
+        self.editor.local_component_uses_nonzero_layers(stem, key)
+    }
+
+    /// Like [`Self::local_component_uses_nonzero_layers`], for the definition being edited.
+    pub fn editing_local_component_uses_nonzero_layers(&self) -> bool {
+        self.editor.editing_local_component_uses_nonzero_layers()
+    }
+
+    pub fn rename_component(&mut self, stem: &str, key: &str, name: &str) -> bool {
+        self.editor.rename_component(stem, key, name)
+    }
+
+    pub fn rename_component_key(&mut self, stem: &str, key: &str, new_key: &str) -> bool {
+        self.editor.rename_component_key(stem, key, new_key)
+    }
+
+    pub fn delete_component(&mut self, stem: &str, key: &str) -> bool {
+        self.editor.delete_component(stem, key)
+    }
+
+    /// Move components, given as `[{ stem, key }]`, into a section of a library (empty: outside
+    /// every section). Returns where the moved ones are now, in the same form.
+    pub fn move_components(&mut self, items_json: &str, dest_stem: &str, section: &str) -> String {
+        let items: Vec<ComponentId> = serde_json::from_str(items_json).unwrap_or_default();
+        let items: Vec<_> = items.into_iter().map(|id| (id.stem, id.key)).collect();
+        let moved = self.editor.move_components(&items, dest_stem, section);
+        to_json(&moved.into_iter().map(ComponentId::from).collect::<Vec<_>>())
+    }
 }

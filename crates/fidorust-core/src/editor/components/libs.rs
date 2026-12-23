@@ -1,29 +1,50 @@
-//! User/project library load, import, rename, and remove.
+//! User and project libraries as a whole.
 
-use super::Editor;
+use crate::editor::{Editor, Tool};
+use crate::layers::LayerId;
 use crate::library::{
-    document_has_raw_user_library_refs, document_uses_user_library_components,
-    explode_library_instances, explode_user_components_in_document,
-    fold_user_components_in_document, has_equivalent_user_refs_to_rewrite,
-    primitives_use_nonzero_layers, rewrite_equivalent_user_refs_to_project, Library, LibraryKind,
-    PROJECT_STEM,
+    component_full_name, embed_user_components, explode_components, placed_names,
+    unresolved_components, Library, LibraryKind, PROJECT_STEM,
 };
-use crate::SaveLibraryPolicy;
+use crate::primitive::Primitive;
+
+fn use_other_layers(prims: &[Primitive]) -> bool {
+    prims
+        .iter()
+        .any(|p| p.assigned_layer().is_some_and(|layer| layer != LayerId(0)))
+}
 
 impl Editor {
+    /// To be called after every change to the libraries.
+    pub(in crate::editor) fn bump_libs_rev(&mut self) {
+        self.libs_rev = self.libs_rev.wrapping_add(1);
+        let is_gone = |name: &str| self.libs.lookup(name).is_none();
+        if self.pending_component().is_some_and(is_gone) {
+            self.set_tool(Tool::Select);
+        }
+    }
+
+    pub(in crate::editor) fn set_project_library(&mut self, lib: Option<Library>) {
+        self.libs
+            .set_project(lib.unwrap_or_else(Library::empty_project));
+        self.bump_libs_rev();
+    }
+
+    fn user_library(&self, stem: &str) -> Option<&Library> {
+        let lib = self.libs.library(stem)?;
+        (lib.kind == LibraryKind::Local).then_some(lib)
+    }
+
+    /// Replace every user library.
     pub fn load_user_libraries(&mut self, libs: Vec<Library>) {
-        self.libs.replace_user_libraries(Vec::new());
+        self.libs.clear_user_libraries();
         for lib in libs {
             self.libs.add_user_library(lib);
         }
         self.bump_libs_rev();
     }
 
-    pub fn load_local_library(&mut self, lib: Library) {
-        self.libs.set_local(lib);
-        self.bump_libs_rev();
-    }
-
+    /// Returns the stem of the new library.
     pub fn create_user_library(&mut self, title: &str) -> String {
         self.push_project_undo();
         let title = self.libs.unique_library_title(title.trim());
@@ -33,6 +54,7 @@ impl Editor {
         stem
     }
 
+    /// Returns the stem given to the library.
     pub fn import_library(&mut self, lib: Library) -> String {
         self.push_project_undo();
         let stem = self.libs.add_user_library(lib);
@@ -40,44 +62,28 @@ impl Editor {
         stem
     }
 
-    pub fn rename_library(&mut self, stem: &str, title: &str) -> Option<String> {
+    /// Change the title of a user library. Its stem stays, and with it the names of the
+    /// components.
+    pub fn rename_library(&mut self, stem: &str, title: &str) -> bool {
         let title = title.trim();
-        if title.is_empty() || stem.eq_ignore_ascii_case(PROJECT_STEM) {
-            return None;
-        }
-        let lib = self.libs.library(stem)?;
-        if lib.kind != LibraryKind::Local {
-            return None;
-        }
-        if lib.name == title {
-            return None;
+        let lib = self.user_library(stem);
+        if title.is_empty() || lib.is_none_or(|lib| lib.name == title) {
+            return false;
         }
         self.push_project_undo();
         if let Some(lib) = self.libs.library_mut(stem) {
             lib.name = title.to_string();
         }
         self.bump_libs_rev();
-        Some(stem.to_string())
+        true
     }
 
+    /// Empty the project library. The instances of its components become loose primitives.
     pub fn clear_project_library(&mut self) -> bool {
-        let Some(project) = self.libs.project() else {
-            return false;
-        };
-        if project.components.is_empty() && project.sections.is_empty() {
+        if self.libs.project().is_none_or(Library::is_empty) {
             return false;
         }
-        if self
-            .component_edit
-            .as_ref()
-            .is_some_and(|s| s.stem.eq_ignore_ascii_case(PROJECT_STEM))
-        {
-            self.cancel_component_edit();
-        }
-        self.push_project_undo();
-        self.doc.for_each_primitives_mut(|prims| {
-            explode_library_instances(prims, &mut self.libs, PROJECT_STEM);
-        });
+        self.explode_library(PROJECT_STEM);
         if let Some(project) = self.libs.project_mut() {
             project.components.clear();
             project.sections.clear();
@@ -87,147 +93,70 @@ impl Editor {
         true
     }
 
+    /// Remove a user library. The instances of its components become loose primitives.
     pub fn remove_user_library(&mut self, stem: &str) -> bool {
-        if stem.eq_ignore_ascii_case(PROJECT_STEM) {
+        if self.user_library(stem).is_none() {
             return false;
         }
-        let Some(lib) = self.libs.library(stem) else {
-            return false;
-        };
-        if lib.kind != LibraryKind::Local {
-            return false;
-        }
-        if self
-            .component_edit
-            .as_ref()
-            .is_some_and(|s| s.stem.eq_ignore_ascii_case(stem))
-        {
-            self.cancel_component_edit();
-        }
-        self.push_project_undo();
-        self.doc.for_each_primitives_mut(|prims| {
-            explode_library_instances(prims, &mut self.libs, stem);
-        });
-        self.libs.remove_library(stem);
+        self.explode_library(stem);
+        self.libs.remove(stem);
         self.clear_all_selections();
         self.bump_libs_rev();
         true
     }
 
-    pub fn uses_user_library_components(&self) -> bool {
-        document_uses_user_library_components(self.persistent_doc(), &self.libs)
-    }
-
-    /// Rewrite user-library MC names that already resolve to a project copy.
-    pub fn canonicalize_project_component_refs(&mut self) -> bool {
-        if !has_equivalent_user_refs_to_rewrite(self.persistent_doc(), &self.libs) {
-            return false;
+    /// Start the undo step of an edit that takes the components of a library away.
+    fn explode_library(&mut self, stem: &str) {
+        let editing = self.editing_component();
+        if editing.is_some_and(|(edited, _)| edited.eq_ignore_ascii_case(stem)) {
+            self.cancel_component_edit();
         }
         self.push_project_undo();
-        let mut doc = self.persistent_doc().clone();
-        rewrite_equivalent_user_refs_to_project(&mut doc, &mut self.libs);
-        if let Some(session) = &mut self.component_edit {
-            session.saved_doc = doc;
-        } else {
-            self.doc = doc;
-        }
-        self.bump_libs_rev();
-        true
+        let defs = self.libs.library(stem).into_iter();
+        let names: Vec<String> = defs
+            .flat_map(|lib| &lib.components)
+            .map(|def| component_full_name(stem, &def.key))
+            .collect();
+        explode_components(&mut self.doc, &mut self.libs, &names);
     }
 
-    /// Copy leftover user-library refs into the project library (live document).
+    /// Copy into the project library the components of the user libraries that the project uses,
+    /// so that its file can be opened where those libraries are not. False when there are none.
     pub fn fold_user_library_components(&mut self) -> bool {
-        if !document_has_raw_user_library_refs(self.persistent_doc(), &self.libs) {
+        let names: Vec<String> = placed_names(self.persistent_doc(), &self.libs)
+            .map(str::to_string)
+            .collect();
+        if !names.iter().any(|name| self.libs.is_user_component(name)) {
             return false;
         }
         self.push_project_undo();
-        let mut doc = self.persistent_doc().clone();
-        fold_user_components_in_document(&mut doc, &mut self.libs);
-        if let Some(session) = &mut self.component_edit {
-            session.saved_doc = doc;
-        } else {
-            self.doc = doc;
-        }
+        let renames = embed_user_components(&mut self.libs, &names);
+        self.persistent_doc_mut()
+            .for_each_primitives_mut(|prims| renames.apply(prims));
         self.bump_libs_rev();
         true
     }
 
-    /// Make fold/explode stick in the open document, not only in one serialized copy.
-    pub fn apply_save_library_policy(&mut self, policy: SaveLibraryPolicy) {
-        match policy {
-            SaveLibraryPolicy::Keep => {}
-            SaveLibraryPolicy::FoldIntoProject => {
-                self.fold_user_library_components();
-            }
-            SaveLibraryPolicy::ExplodeUser => {
-                if !document_uses_user_library_components(self.persistent_doc(), &self.libs)
-                    && !document_has_raw_user_library_refs(self.persistent_doc(), &self.libs)
-                {
-                    return;
-                }
-                self.push_project_undo();
-                let mut doc = self.persistent_doc().clone();
-                explode_user_components_in_document(&mut doc, &mut self.libs);
-                if let Some(session) = &mut self.component_edit {
-                    session.saved_doc = doc;
-                    for pane in &mut session.saved_panes {
-                        pane.selected.clear();
-                    }
-                } else {
-                    self.doc = doc;
-                    self.clear_all_selections();
-                }
-                self.bump_libs_rev();
-            }
-        }
-    }
-
+    /// Whether a component of a user library is drawn on layers that another drawing may use for
+    /// something else.
     pub fn local_component_uses_nonzero_layers(&self, stem: &str, key: &str) -> bool {
-        let Some(lib) = self.libs.library(stem) else {
-            return false;
-        };
-        if lib.kind != LibraryKind::Local {
-            return false;
-        }
-        lib.find(key)
-            .is_some_and(|d| primitives_use_nonzero_layers(&d.primitives))
+        self.user_library(stem)
+            .and_then(|lib| lib.find(key))
+            .is_some_and(|def| use_other_layers(&def.primitives))
     }
 
+    /// Like [`Self::local_component_uses_nonzero_layers`], for the definition being edited.
     pub fn editing_local_component_uses_nonzero_layers(&self) -> bool {
-        let Some(session) = &self.component_edit else {
-            return false;
-        };
-        let Some(lib) = self.libs.library(&session.stem) else {
-            return false;
-        };
-        if lib.kind != LibraryKind::Local {
-            return false;
-        }
-        primitives_use_nonzero_layers(&self.doc.primitives)
+        self.editing_component()
+            .is_some_and(|(stem, _)| self.user_library(stem).is_some())
+            && use_other_layers(&self.doc.primitives)
     }
 
-    pub fn unresolved_component_count(&self) -> usize {
-        self.doc
-            .sheets
-            .iter()
-            .map(|s| crate::library::unresolved_component_count(&s.primitives, &self.libs))
-            .sum()
-    }
-
+    /// Names on each sheet that no library has, with the number of instances.
     pub fn unresolved_components(&self) -> Vec<(String, usize)> {
-        let mut out = Vec::new();
-        for sheet in &self.doc.sheets {
-            out.extend(crate::library::unresolved_components(
-                &sheet.primitives,
-                &self.libs,
-            ));
-        }
-        out
-    }
-
-    pub fn set_project_library(&mut self, lib: Option<Library>) {
-        self.libs
-            .set_project(lib.unwrap_or_else(Library::empty_project));
-        self.bump_libs_rev();
+        let sheets = self.doc.sheets.iter();
+        sheets
+            .flat_map(|s| unresolved_components(&s.primitives, &self.libs))
+            .collect()
     }
 }

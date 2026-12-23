@@ -1,157 +1,88 @@
+import { PROJECT_LIBRARY } from '../library/catalog';
 import type { AppSession } from './appSession.svelte';
 
-export type Shortcut = {
+type Shortcut = {
+	/** Lower case, as in `KeyboardEvent.key`. */
 	key: string;
-	meta?: boolean;
+	/** Ctrl, or Cmd on a Mac. */
+	mod?: boolean;
 	alt?: boolean;
-	/** Only checked when set: Ctrl+Shift+S still saves like Ctrl+S. */
+	/** Only checked when it is here: Ctrl+Shift+S saves like Ctrl+S. */
 	shift?: boolean;
-	when?: (app: AppSession) => boolean;
+	when?: (app: AppSession, e: KeyboardEvent) => boolean;
 	run: (app: AppSession, e: KeyboardEvent) => void;
 };
 
-export const APP_SHORTCUTS: Shortcut[] = [
+const hasSelection = (app: AppSession) => app.status.selected > 0;
+
+/** Those that act on the drawing alone, like R to rotate, are of the engine. */
+const SHORTCUTS: Shortcut[] = [
+	{ key: 'o', mod: true, run: (app) => app.files.pickProject() },
+	{ key: 's', mod: true, run: (app) => app.files.save() },
+	{ key: 'x', mod: true, run: (app) => app.edit.cut() },
+	{ key: 'c', mod: true, run: (app) => app.edit.copy() },
+	{ key: 'v', mod: true, run: (app) => app.edit.paste() },
+	{ key: 'd', mod: true, when: hasSelection, run: (app) => app.edit.duplicate() },
 	{
-		key: 'o',
-		meta: true,
-		run: (app, e) => {
-			e.preventDefault();
-			app.openFile();
-		}
-	},
-	{
-		key: 's',
-		meta: true,
-		run: (app, e) => {
-			e.preventDefault();
-			app.saveFile();
-		}
-	},
-	{
-		key: 'x',
-		meta: true,
-		run: (app, e) => {
-			e.preventDefault();
-			void app.cutFcd();
-		}
-	},
-	{
-		key: 'c',
-		meta: true,
-		run: (app, e) => {
-			e.preventDefault();
-			void app.copyFcd();
-		}
-	},
-	{
-		key: 'v',
-		meta: true,
-		run: (app, e) => {
-			e.preventDefault();
-			void app.pasteFcd();
-		}
-	},
-	{
-		key: 'd',
-		meta: true,
-		when: (app) => app.status.selected > 0,
-		run: (app, e) => {
-			e.preventDefault();
-			app.duplicateSelection();
-		}
-	},
-	{
-		// Ctrl+Shift+A: Ctrl+A selects all, Shift narrows it to the same kind.
 		key: 'a',
-		meta: true,
+		mod: true,
 		shift: true,
-		// Always taken, so a mixed selection does not fall through to Ctrl+A.
-		run: (app, e) => {
-			e.preventDefault();
-			if (app.status.select_same_kind) app.doSelectSame();
-		}
-	},
-	{
-		// Always taken, so an instance that cannot be edited does not reach the browser.
-		key: 'm',
-		meta: true,
-		shift: true,
-		run: (app, e) => {
-			e.preventDefault();
-			if (app.status.can_edit_component) app.editSelectedComponent();
-		}
+		// Always taken: a mixed selection does not fall through to Ctrl+A.
+		run: (app) => app.status.select_same_kind && app.edit.selectSame()
 	},
 	{
 		key: 'm',
-		meta: true,
+		mod: true,
+		shift: true,
+		// Always taken: a component that cannot be edited does not leave the key to the browser.
+		run: (app) => app.status.can_edit_component && app.library.editSelectedOnSheet()
+	},
+	{
+		key: 'm',
+		mod: true,
 		shift: false,
-		when: (app) => app.status.selected > 0,
-		run: (app, e) => {
-			e.preventDefault();
-			app.createComponentFromSelection('project');
-		}
+		when: hasSelection,
+		run: (app) => app.library.createFromSelection(PROJECT_LIBRARY)
 	},
 	{
-		// A function key: autoroute is a special operation, not an everyday
-		// edit like R or S. Browsers leave F10 to the page (VS Code for the web
-		// uses it too), unlike most Ctrl/Alt combinations.
-		key: 'F10',
-		when: (app) => (app.pro.licensed || app.pro.wasmPro) && app.status.selected > 0,
-		run: (app, e) => {
-			e.preventDefault();
-			app.openAutoroute();
-		}
+		// Browsers leave F10 to the page, unlike most combinations with Ctrl or Alt.
+		key: 'f10',
+		when: (app) => app.pro.available && hasSelection(app),
+		run: (app) => app.edit.openAutoroute()
 	},
 	{
-		key: 'Escape',
-		when: (app) =>
-			!app.menu &&
-			!app.ctxMenu &&
-			(app.status.tool === 'component' ||
-				app.libraryFocus !== null ||
-				app.librarySelection.length > 0),
-		run: (app, e) => {
-			e.preventDefault();
-			app.releaseComponent();
-		}
+		key: 'escape',
+		when: ({ ui, status, library }) =>
+			!ui.menuOpen &&
+			(status.tool === 'component' || library.focused !== null || library.selection.length > 0),
+		run: (app) => app.releaseComponent()
 	},
 	{
-		key: 'Enter',
+		key: 'enter',
 		shift: false,
-		when: (app) => app.status.can_rename && !app.menu && !app.ctxMenu,
-		run: (app, e) => {
-			// Enter on a focused button presses it.
-			if (e.target instanceof Element && e.target.closest('button, a, [role="button"]')) return;
-			e.preventDefault();
-			// The Enter that confirmed the last edit may still be held down.
-			if (!e.repeat) app.beginRename();
-		}
+		when: (app, e) => app.status.can_rename && !app.ui.menuOpen && !pressesButton(e),
+		// The Enter that confirmed the last name may still be held down.
+		run: (app, e) => !e.repeat && app.edit.renameSelected()
 	},
-	{
-		key: 'Enter',
-		alt: true,
-		when: (app) => app.status.selected > 0,
-		run: (app, e) => {
-			e.preventDefault();
-			app.openProperties();
-		}
-	}
+	{ key: 'enter', alt: true, when: hasSelection, run: (app) => app.edit.openProperties() }
 ];
 
-export function shortcutMatches(e: KeyboardEvent, s: Shortcut, app: AppSession): boolean {
-	const key = s.key === 'Enter' ? e.key === 'Enter' : e.key.toLowerCase() === s.key.toLowerCase();
-	if (!key) return false;
-	// A modifier the shortcut does not name means another shortcut (Ctrl+A is
-	// select all, not A).
-	if (!!s.meta !== (e.metaKey || e.ctrlKey)) return false;
-	if (!!s.alt !== e.altKey) return false;
-	if (s.shift !== undefined && s.shift !== e.shiftKey) return false;
-	if (s.when && !s.when(app)) return false;
-	return true;
+/** Whether Enter goes to a button that has the focus. */
+export function pressesButton(e: KeyboardEvent): boolean {
+	return e.target instanceof Element && e.target.closest('button, a, [role="button"]') !== null;
 }
 
-export function runShortcuts(app: AppSession, e: KeyboardEvent, table: Shortcut[]) {
-	for (const s of table) {
-		if (shortcutMatches(e, s, app)) s.run(app, e);
-	}
+/** Returns whether there was a shortcut for the key. */
+export function runShortcut(app: AppSession, e: KeyboardEvent): boolean {
+	const shortcut = SHORTCUTS.find(
+		({ key, mod = false, alt = false, shift = e.shiftKey, when }) =>
+			key === e.key.toLowerCase() &&
+			// A key held that the shortcut does not name is for something else.
+			mod === (e.metaKey || e.ctrlKey) &&
+			alt === e.altKey &&
+			shift === e.shiftKey &&
+			(when?.(app, e) ?? true)
+	);
+	shortcut?.run(app, e);
+	return shortcut !== undefined;
 }

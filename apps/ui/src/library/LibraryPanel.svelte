@@ -1,122 +1,80 @@
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { getAppSession } from '../app/appContext';
-	import { libraryItemSelector, searchComponents } from './libraryList';
-	import LibraryItem from './LibraryItem.svelte';
-	import LibraryFolder from './LibraryFolder.svelte';
+	import type { LibraryRef } from '../app/engineTypes';
+	import { searchComponents } from './catalog';
+	import ComponentItem from './ComponentItem.svelte';
+	import LibraryTree from './LibraryTree.svelte';
 
 	const app = getAppSession();
+	const { library } = app;
 	let query = $state('');
-	let seenReveal = 0;
-	const searching = $derived(query.trim().length > 0);
-	const hits = $derived(
-		searching ? searchComponents(app.libs, query, (lib) => app.libraryTitle(lib.stem)) : []
-	);
-
-	async function scrollFocusedItem(stem: string, key: string) {
-		const selector = libraryItemSelector(stem, key);
-		const waitFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-		const center = (tree: HTMLElement, el: HTMLElement) => {
-			const treeRect = tree.getBoundingClientRect();
-			const elRect = el.getBoundingClientRect();
-			tree.scrollTop += elRect.top + elRect.height / 2 - (treeRect.top + tree.clientHeight / 2);
-		};
-		let item: HTMLElement | null = null;
-		for (let i = 0; i < 4 && !item; i++) {
-			await tick();
-			const tree = document.getElementById('library-tree');
-			item = tree?.querySelector<HTMLElement>(selector) ?? null;
-		}
-		const tree = document.getElementById('library-tree');
-		if (!tree || !item) return;
-		let node: HTMLElement | null = item;
-		while (node && node !== tree) {
-			if (node instanceof HTMLDetailsElement) node.open = true;
-			node = node.parentElement;
-		}
-		await tick();
-		await waitFrame();
-		await waitFrame();
-		const el = tree.querySelector<HTMLElement>(selector);
-		if (!el) return;
-		center(tree, el);
-		await waitFrame();
-		if (el.isConnected) center(tree, el);
-	}
+	let tree: HTMLElement;
 
 	$effect(() => {
-		const seq = app.libraryReveal;
-		if (seq === 0 || seq === seenReveal) return;
-		seenReveal = seq;
+		if (library.reveals === 0) return;
+		const item = untrack(() => library.focused);
 		query = '';
-		const focus = app.libraryFocus;
-		if (focus) void scrollFocusedItem(focus.stem, focus.key);
+		if (item) tick().then(() => scrollTo(item));
 	});
+
+	/** Only the panel scrolls, not what is around it. */
+	function scrollTo({ stem, key }: LibraryRef) {
+		const [inStem, withKey] = [stem, key].map((value) => CSS.escape(value));
+		const item = tree.querySelector(`[data-lib-stem="${inStem}"][data-lib-key="${withKey}"]`);
+		if (!item) return;
+		const middle = (el: Element) => {
+			const { top, height } = el.getBoundingClientRect();
+			return top + height / 2;
+		};
+		tree.scrollTop += middle(item) - middle(tree);
+	}
+
+	function onkeydown(e: KeyboardEvent) {
+		if (e.key !== 'Escape') return;
+		e.preventDefault();
+		query = '';
+	}
 </script>
 
-<div class="panel">
-	<div class="search">
-		<input
-			type="search"
-			bind:value={query}
-			placeholder={app.t.searchComponents}
-			aria-label={app.t.searchComponents}
-			onkeydown={(e) => {
-				if (e.key === 'Escape') {
-					e.preventDefault();
-					query = '';
-				}
-			}}
-		/>
-	</div>
-	<div class="tree" id="library-tree">
-		{#if searching}
-			{#if hits.length === 0}
-				<p class="empty">{app.t.noMatchingComponents}</p>
-			{:else}
-				{#each hits as hit (`${hit.stem}:${hit.key}`)}
-					<LibraryItem
-						engine={app.engine}
-						stem={hit.stem}
-						componentKey={hit.key}
-						label={hit.name}
-						origin={hit.origin}
-						writable={hit.writable}
-						theme={app.theme}
-					/>
-				{/each}
-			{/if}
+<div class="search">
+	<input
+		type="search"
+		bind:value={query}
+		placeholder={app.t.searchComponents}
+		aria-label={app.t.searchComponents}
+		{onkeydown}
+	/>
+</div>
+<div class="tree" id="library-tree" bind:this={tree}>
+	{#if query.trim()}
+		{#each searchComponents(library.list, query, library.titleOf) as hit (`${hit.stem}.${hit.key}`)}
+			<ComponentItem {...hit} />
 		{:else}
-			<LibraryFolder />
-		{/if}
-	</div>
+			<p>{app.t.noMatchingComponents}</p>
+		{/each}
+	{:else}
+		<LibraryTree />
+	{/if}
 </div>
 
 <style>
-	.panel {
-		display: flex;
-		flex-direction: column;
-		min-height: 0;
-		flex: 1;
-	}
 	.search {
 		flex-shrink: 0;
 		padding: 8px 8px 0;
 	}
-	.search input {
+	input {
 		width: 100%;
 		padding: 5px 8px;
 	}
 	.tree {
 		overflow: auto;
 		padding: 8px 8px 12px;
-		font: inherit;
 		min-height: 0;
 		flex: 1;
 	}
-	.empty {
+	p {
 		margin: 12px 6px;
-		font-size: 12px;
 		color: var(--fg-muted);
 	}
 </style>

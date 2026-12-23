@@ -1,74 +1,10 @@
-# The FidoCAD `.fcd` format (FidoRust)
+# The `.fcd` format
 
-This guide explains how a FidoCAD drawing is stored as text, and how FidoRust stores layer names, colours, visibility, and project settings in the same file.
+A `.fcd` file is a drawing written as plain text, one short command per line. That is why FidoCAD drawings travel so well: copy the text into a forum post, an email or a chat, and whoever pastes it back into FidoCAD or FidoRust sees the same schematic or board.
 
-You do not need to edit these files by hand. The text form matters because it is what you copy into a forum post, an email, or a chat—and what you get back when someone shares a schematic with you.
+This guide describes the lines that FidoRust reads and writes. The ones that [the original FidoCAD](https://www.enetsystems.com/~lorenzo/fidocad.asp) does not have are marked with ★: older programs skip them and still show the drawing, but lose them when they save it.
 
----
-
-## What a `.fcd` file is
-
-A `.fcd` file is a **plain text** description of a drawing. Each line is a short command: a line, a rectangle, a library symbol, a label, and so on.
-
-That is why FidoCAD drawings travel so well: you can select the whole drawing, copy it, and paste the text into a message. The recipient pastes it back into FidoCAD (or FidoRust) and sees the same schematic or board.
-
-A typical file starts like this:
-
-```text
-[FIDOCAD]
-```
-
-or with a title:
-
-```text
-[FIDOCAD My amplifier]
-```
-
-Everything after that header is the drawing itself.
-
----
-
-## How the drawing is written
-
-### Coordinates and size
-
-Positions use whole numbers only. One unit is 127 micrometres (about 5 mils). That resolution is fine for schematics and for most hobby PCBs.
-
-### Layers
-
-A drawing is a stack of transparent sheets. Each object sits on one layer. Lower indices are drawn first; higher indices sit on top.
-
-FidoRust does **not** keep a fixed list of layers in the program. Each file carries its own layer table: name, colour, and whether the layer is shown. That table is written as `LD` lines (Layer Definition), described below.
-
-Every object sits on one of these layers. For most opcodes the layer is a number at the end of the line; if it is missing, the object is on layer **0**.
-
-A **component instance** (`MC`) is special. If the line **ends with a layer number** (including `0`), the instance is a single object on that layer: inner artwork is painted onto it. If the layer number is **omitted**, the instance uses the layers stored in the symbol definition (classic FidoCAD): parts can sit on different project layers, so colours and overlap follow those layers.
-
-### Drawing commands you will see
-
-You do not need to memorise these. They are listed so that a pasted block looks familiar when you open it in a text editor.
-
-| Code | Meaning |
-|------|---------|
-| `LD` | Layer definition (name, colour, visibility) |
-| `CN` | Common-node component name (project table; omitted when empty) |
-| `PS` | Project settings (grid, snap, hide origin) |
-| `PD` | Per-tool drawing defaults (one line per tool) |
-| `LI` | Straight line |
-| `RV` / `RP` | Empty / filled rectangle |
-| `EV` / `EP` | Empty / filled ellipse |
-| `PV` / `PP` | Empty / filled polygon |
-| `BE` | Curve (Bézier) |
-| `PN` | Pin: a small dot that marks a point (`PN x y [layer]`) |
-| `SA` | Electrical junction (connection dot) |
-| `TE` | Simple text (old style) |
-| `TY` | Normal text (size, angle, font, layer) |
-| `PL` | PCB track (with width) |
-| `PA` | PCB pad |
-| `LB` | Ties a label to the component, pad or pin it names |
-| `MC` | Library component (FidoCAD opcode; historically called a “macro”). Optional trailing layer: present → instance belongs to that layer; absent → use the definition’s layers. |
-
-A small complete example:
+A small complete drawing:
 
 ```text
 [FIDOCAD Simple divider]
@@ -76,6 +12,7 @@ LD 0 0 0 1 Schematic
 PD LI 25
 PD BE 25
 PD RV 25 0
+PD BV 25 0
 PD EV 25 0
 PD PV 25 0
 PD TY 4 3 0 *
@@ -89,63 +26,82 @@ SA 80 30
 TY 50 20 4 3 0 0 0 * R1
 ```
 
-This is a resistor from the standard library, a wire, two junctions, and the label `R1`.
+This is a resistor of the standard library, a wire, two junctions and the text `R1`.
 
-### Libraries (`.fcl`)
+## Structure
 
-Component collections are separate `.fcl` files (`[FIDOLIB]` header, `[key Display name]` entries). They use the same drawing commands inside each component definition. When you place a component, the `.fcd` stores only a short reference (`MC x y rot mir name`), not the whole artwork.
+| Lines | What they are |
+|-------|---------------|
+| `[FIDOCAD]` or `[FIDOCAD <title>]` | Header. What comes before it is ignored, such as the rest of an email |
+| `LD` ★ | [Layers](#layers-ld), one per line |
+| `CN` ★ | [Common nodes](#common-nodes-cn), if there are any |
+| `PD` ★ | [Defaults](#drawing-defaults-pd) of each drawing tool |
+| `PS` ★ | [Grid and snap](#sheet-settings-ps) of the sheet |
+| `LI`, `MC`, `TY`, … | [Objects](#objects), from the bottom to the top |
+| `[FIDOSHEET <name>]` ★ | Another [sheet](#sheets-fidosheet), with its `PS` line and its objects |
+| `[FIDOEXT pcb]` ★ | Lines that FidoRust keeps as they are, up to the next `[…]` line |
+| `[FIDOLIB project]` ★ | The [project library](#libraries), up to the end |
 
-FidoRust keeps a **project library** and any number of **user libraries**:
+FidoRust always writes `LD`, `PD` and `PS` when it saves. Copied objects have only the header, and components in a library only their objects.
 
-- **Project library** — stored in the `.fcd` itself as a trailing `[FIDOLIB project]` block. Always present in the UI; clearing it splits instances and empties the slot.
-- **User libraries** — created in the app or imported from `.fcl` files, stored on this device (not in the drawing file). There is no default local library.
+A line that FidoRust does not know is skipped and lost on the next save. The commands are read in upper or lower case.
 
-A project-library block looks like this:
+## Objects
+
+Coordinates are whole numbers. One unit is 127 µm (5 mils), `x` grows to the right and `y` downwards.
+
+`[layer]` is the number of a [layer](#layers-ld), and is only written when it is not 0. Where two commands share a line, the first draws the outline and the second a filled shape.
+
+| Line | Object |
+|------|--------|
+| `LI x1 y1 x2 y2 [layer]` | Line |
+| `RV` / `RP` `x1 y1 x2 y2 [layer]` | Rectangle, by two opposite corners |
+| `EV` / `EP` `x1 y1 x2 y2 [layer]` | Ellipse, by two opposite corners of the box around it |
+| `PV` / `PP` `x1 y1 x2 y2 … [layer]` | Polygon |
+| `BE x1 y1 x2 y2 x3 y3 x4 y4 [layer]` | Bézier curve: start, two control points, end |
+| `SA x y [layer]` | Connection: the dot where wires join |
+| `PN x y [layer]` ★ | Pin: a point where wires can connect |
+| `TY x y sy sx angle style layer font text` | Text |
+| `TE x y text` | Text in the old simple style |
+| `PL x1 y1 x2 y2 width [layer]` | PCB track |
+| `PA x y dx dy hole style [layer] [access]` | PCB pad |
+| `BV` / `BP` `x1 y1 x2 y2 [layer]` ★ | PCB board, by two opposite corners |
+| `MC x y rotations mirrored name [layer]` | [Component](#components-mc) |
+| `LB number` ★ | Ties a [label](#labels-lb) to the object it names |
+
+- **Text**: `sy` and `sx` are the height and the width of a character, `angle` is in degrees. `style` adds 1 for bold, 2 for italic and 4 for mirrored. In `font`, `*` is the standard font and `++` a space.
+- **Pad**: `style` is 0 for oval, 1 for rectangular and 2 for rounded. `access` ★ is the side where tracks can reach the pad: 0 (or missing) both, 1 the solder side, 2 the component side.
+
+### Components (`MC`)
+
+A component is a reference to a library, not a copy of its artwork. `name` is the key alone for the standard libraries (`080`), otherwise the file of the library and the key (`project.C01`). `rotations` counts the clockwise quarter turns, and `mirrored` is 1 when the component is mirrored.
+
+Without `[layer]`, each part of the component is on its own layer, the one it has in the library: this is how the original FidoCAD works. With it ★, even when it is 0, the whole component is on that layer.
+
+### Labels (`LB`)
+
+The name of a component, a pad or a pin is an ordinary text. The two are tied by an `LB` line right after each of them, with the same number:
 
 ```text
-[FIDOCAD]
-LI 20 20 40 20
-MC 20 20 0 0 project.C01
-[FIDOLIB project]
-[C01 New component]
-LI 100 100 120 100
+MC 40 30 0 0 080
+LB 1
+TY 60 28 4 3 0 0 0 * R1
+LB 1
 ```
 
-Components can be grouped in **sections**, with the `{Category}` lines of `.fcl` files. A component belongs to the last `{…}` line above it, so the ones outside every section come first. A section with no component is kept:
+- An object has one label, and a label names one object. If a number is repeated, the first object and the first text with it are the pair.
+- A number without its other half is ignored, and so is an `LB` line in any other place.
+- Numbers start from 1 in each sheet, in each component of a library and in what is copied. They are assigned again on every save.
+- Deleting either one leaves the other on the drawing.
+- Names tie the sheets of a project together: pin `1` of the component `TR1` on the schematic and pad `1` of the component `TR1` on the board are the same terminal. Pins or pads of a component with the same name, or with none, are interchangeable.
+
+## Layers (`LD`)
 
 ```text
-[FIDOLIB project]
-[C01 Loose component]
-LI 100 100 120 100
-{Power supply}
-[C02 Regulator]
-LI 100 100 120 100
-{Empty section}
+LD <red> <green> <blue> <visible> [alpha] <name>
 ```
 
-The drawing parser **stops** at a following `[FIDOLIB` / `[FIDOCAD` header, so the library primitives are not ingested into the sheet. The `[FIDOLIB project]` block is written so FidoRust keeps the definitions; older tools skip the unknown header.
-
-User libraries are a catalog on this device. Placing a user-library component copies its definition (and nested user-library children) into the project library; the drawing stores `MC project.KEY`. Built-in components stay as live `MC` references. Opening an older file that still names `stem.key` resolves it from the loaded user libraries; saving copies those definitions into the project block.
-
----
-
-## Layer definitions (`LD`)
-
-FidoRust writes one `LD` line per layer, immediately under the `[FIDOCAD]` header, before any drawing commands.
-
-```text
-LD <r> <g> <b> <visible> [a] <name…>
-```
-
-- `r`, `g`, `b`: colour components, 0–255
-- `visible`: `1` shown on screen, `0` hidden
-- `a`: optional alpha, 0–255. Omitted means fully opaque (`255`). Written only when the layer is translucent.
-- `name`: the rest of the line (spaces allowed)
-- the layer **index** is the order of the `LD` lines (the first is 0, drawn underneath)
-
-FidoRust always writes the full table when you save.
-
-Example:
+A layer is a transparent sheet that has a name and a colour. The first `LD` line is layer 0, drawn below the others, and there can be 256. Colours go from 0 to 255, `visible` is 1 or 0. `alpha` goes from 0 to 255 too, and is only written when the layer is not opaque.
 
 ```text
 [FIDOCAD Dual rail]
@@ -155,15 +111,9 @@ LD 200 40 40 0 Top copper
 LI 20 40 180 40 1
 ```
 
-Here layer 1 is named “Bottom copper” and is blue; layer 2 is hidden.
+Here the line is on “Bottom copper”, which is blue. “Top copper” is hidden.
 
-You can add, rename, recolour, hide, reorder, and delete layers in the Layers panel. Reordering changes both the `LD` order and the layer numbers on objects, so the file stays consistent.
-
-There is no per-layer print flag.
-
-### Files that have no `LD` lines
-
-Older drawings (forum pastes, files saved before this format) have no layer table. When FidoRust opens them it starts from the four familiar sheets (English names in the file; the UI shows them in the current language):
+A file without `LD` lines, such as an older one, has the four layers of FidoCAD:
 
 | Layer | Name | Colour |
 |------:|------|--------|
@@ -172,199 +122,95 @@ Older drawings (forum pastes, files saved before this format) have no layer tabl
 | 2 | PCB component side | Green |
 | 3 | Silkscreen | Teal |
 
-If an object uses a higher index — including geometry inside a component that keeps its definition layers — extra sheets are added (`Layer 5`, `Layer 6`, …) using the same repeating colour palette. The next save writes `LD` lines for whatever the document actually has.
-
-If the file **does** contain `LD` lines, those lines replace this fallback entirely.
-
-A new empty document starts with the same four layers and writes them as `LD` on the first save.
-
-### Opening the file elsewhere
-
-Programs that do not know `LD` typically skip the unknown line and still load the geometry. Objects keep their layer numbers; names, colours, and visibility apply only where `LD` is understood.
-
----
-
-## Common nodes (`CN`)
-
-Some schematic symbols stand for the same electrical node even when no wire is drawn between them (earth, circuit common, a supply rail). FidoRust stores that as a **project-level list of name groups**, not as extra lines on the drawing.
-
-```text
-CN <component-name>[ | <component-name>…]
-```
-
-- One `CN` line per node. Names on the same line share that node. Separate lines are separate nodes.
-- The name is the same string as on `MC` (`045` for the standard library, `project.C01` otherwise). Names may contain spaces; `|` separates members of a group.
-- Written immediately under the `LD` table, before sheets and `PS`.
-- Written only when the list is not empty, so older files stay unchanged until you mark a symbol.
-- The list is shared by every sheet.
-
-FidoRust Pro’s circuit view treats every instance of every name in a group as one node. The free editor keeps the lines on round-trip and does not interpret them.
-
-Example:
-
-```text
-[FIDOCAD Dual rail]
-LD 0 0 0 1 Schema
-CN 045
-CN project.Rif70 | project.Rif601
-PS 5 5 5 5 1 1 1
-MC 40 30 0 0 045
-MC 120 80 0 0 045
-MC 20 40 0 0 project.Rif70
-MC 80 40 0 0 project.Rif601
-```
-
-A lone `CN 045` is the old form: every instance of that name is one node. Programs that do not know `CN` skip the unknown line and still load the geometry. Saving from those programs drops the list.
-
----
-
-## Labels of components, pads and pins (`LB`)
-
-The name of a component instance, a PCB pad or a pin is a normal text (`TY`) on the drawing. FidoRust keeps an association between the two: select the object and press Enter to create its label, or to edit the one it has. The label can be moved, styled and put on any layer like any other text, and it is printed and exported.
-
-```text
-LB <number>
-```
-
-- Written on the line right after the `MC`, `PA` or `PN`, and again right after the text that names it. The two lines with the same number form the pair.
-- Written only for associated objects and texts, so everything else is stored exactly as before.
-- Numbers start from 1 in each sheet, component definition and clipboard fragment. They are assigned again on every save.
-- An object has one label and a label names one object. If a number is repeated, the first object and the first text with it are the pair. A number without its other half is ignored, and so is an `LB` line in any other place.
-- Deleting the label or the object ends the association. The other one stays on the drawing.
-- Names tie the sheets of a project together: pin `1` of the component `TR1` on the schematic and pad `1` of the component `TR1` on the board are the same terminal. Pins or pads of one component with the same name, or with none, are interchangeable.
-
-Example:
-
-```text
-MC 40 30 0 0 080
-LB 1
-TY 60 28 4 3 0 0 0 * R1
-LB 1
-PN 20 30
-LB 2
-TY 24 28 4 3 0 0 3 * TP1
-LB 2
-```
-
-The association has its own lines so that `MC`, `PA` and `TY` lines stay exactly as older programs expect them. Programs that do not know `LB` skip the unknown lines and still show the object and its label as separate things. Saving from those programs drops the association. `PN` is a FidoRust command too: programs that do not know it do not show the pin.
-
----
-
-## Project settings (`PS`)
-
-FidoRust writes one `PS` line per sheet, after the layer table, any `CN` lines, and the `PD` table.
-
-```text
-PS <gridX> <gridY> <snapX> <snapY> <showGrid> <snapEnable> <hideOrigin>
-```
-
-- `gridX`, `gridY`: grid pitch in drawing units, 1–40 (default `5`)
-- `snapX`, `snapY`: snap pitch in drawing units, 1–20 (default `5`)
-- `showGrid`: `1` draw the grid, `0` hide it
-- `snapEnable`: `1` snap coordinates while drawing, `0` free placement
-- `hideOrigin`: `1` hide the red origin handle on components, `0` show it (project-wide; taken from the first `PS`)
-
-Trailing fields may be omitted; missing values keep the defaults above. Older files may still have two extra fields (`strokeHundredths`, `filled`); those seed every schematic stroke and every shape fill when the file has no `PD` lines.
-
-Example:
-
-```text
-[FIDOCAD Dual rail]
-LD 0 0 0 1 Schema
-LD 0 80 200 1 Bottom copper
-PD LI 25
-PD BE 25
-PD RV 25 0
-PD EV 25 0
-PD PV 25 0
-PD TY 4 3 0 *
-PD PL 4
-PD PA 18 18 8 0
-PS 10 10 5 5 1 1 1
-LI 20 40 180 40 1
-```
-
-### Files that have no `PS` line
-
-Older drawings have no project-settings line. FidoRust opens them with the defaults above (grid and snap 5, grid and snap on, origin hidden). The next save writes `PD` and `PS`.
-
-Programs that do not know `PS` skip the unknown line and still load the geometry.
-
-FidoRust always writes `PS` when you save. Clipboard fragments and library definitions do not include it.
-
----
+If its objects use higher numbers, also inside a component, there are more layers: `Layer 5`, `Layer 6` and so on. FidoRust shows these names in the language of the interface.
 
 ## Drawing defaults (`PD`)
 
-FidoRust writes one `PD` line per drawing tool, after `CN` and before the first sheet. Each type of stroke has its own thickness (hundredths of a drawing unit). Changing a thickness redraws every existing object of that type.
+One line for each drawing tool:
 
 ```text
-PD LI <strokeHundredths>
-PD BE <strokeHundredths>
-PD RV <strokeHundredths> <filled>
-PD EV <strokeHundredths> <filled>
-PD PV <strokeHundredths> <filled>
+PD LI <stroke>
+PD BE <stroke>
+PD RV <stroke> <filled>
+PD BV <stroke> <filled>
+PD EV <stroke> <filled>
+PD PV <stroke> <filled>
 PD TY <sy> <sx> <style> <font>
 PD PL <width>
 PD PA <dx> <dy> <hole> <style>
 ```
 
-- `LI` / `BE`: schematic line and Bézier thickness
-- `RV` / `EV` / `PV`: outline thickness and default fill (`1` filled, `0` outline) for new rectangles, ellipses, and polygons
-- `TY`: default text height, width, style bits, and font (`*` = Courier Prime; spaces in the name are written as `++`)
-- `PL`: default PCB track width
-- `PA`: default pad size, hole, and style (`0` oval, `1` rectangular, `2` rounded)
+- `stroke` is in hundredths of a unit. It is the thickness of all the objects of that kind, not only of the next ones.
+- `filled` is 1 if new shapes are filled.
+- The others are the text, the track width and the pad that the tools start from.
 
-Trailing fields may be omitted. The same kind repeated: the last line wins. Unknown kinds are skipped. Clipboard fragments and library definitions omit `PD`.
+Fields can be missing from the end, and a line that repeats a kind takes the place of the one before.
 
-A file without `PD` that still has the old `PS` stroke/fill fields applies those values to every schematic stroke and every shape fill.
+## Sheet settings (`PS`)
 
----
+```text
+PS <gridX> <gridY> <snapX> <snapY> <showGrid> <snapEnable> <hideOrigin>
+```
+
+| Field | Values | Default |
+|-------|--------|--------:|
+| `gridX`, `gridY`: distance between the lines of the grid | 1–40 | 5 |
+| `snapX`, `snapY`: step of the coordinates while drawing | 1–20 | 5 |
+| `showGrid`: the grid is visible | 0, 1 | 1 |
+| `snapEnable`: the step is in use | 0, 1 | 1 |
+| `hideOrigin`: the red handle on the origin of components is hidden | 0, 1 | 1 |
+
+`hideOrigin` is for the whole project, and the first `PS` line decides it. Fields can be missing from the end.
+
+Files of the first versions of FidoRust have two more fields, a stroke and a filled flag. They are the defaults of every shape when the file has no `PD` lines.
+
+## Common nodes (`CN`)
+
+Some symbols are the same electrical node without a wire between them, such as earth or a supply rail. Each `CN` line is a node, with the names of its components as they are in `MC` lines:
+
+```text
+CN 045
+CN project.Rif70 | project.Rif601
+```
+
+All the components named `045` are one node, and all those named `project.Rif70` or `project.Rif601` are another one, on every sheet. Only the circuit view of FidoRust Pro makes use of it.
 
 ## Sheets (`FIDOSHEET`)
 
-A project can contain more than one drawing sheet. Layers and the project library are shared; each sheet has its own primitives and its own grid/snap (`PS` grid/snap fields). Hide-origin is project-wide (first `PS`). Drawing defaults (`PD`) are project-wide.
-
-```text
-[FIDOSHEET <name>]
-```
-
-The name is the tab label (`Foglio 1`, `Schema`, …). `]` is not allowed in the name.
-
-A file with **no** `FIDOSHEET` header is a single sheet named `Foglio 1` (legacy). FidoRust writes `FIDOSHEET` only when there are two or more sheets.
+A project can have more than one sheet. Each has its name, its objects and its `PS` line. Layers, defaults, common nodes and the project library are shared.
 
 ```text
 [FIDOCAD Dual rail]
 LD 0 0 0 1 Schema
-PD LI 25
-PD BE 25
-PD RV 25 0
-PD EV 25 0
-PD PV 25 0
-PD TY 4 3 0 *
 PD PL 4
-PD PA 18 18 8 0
-[FIDOSHEET Foglio 1]
+[FIDOSHEET Schematic]
 PS 5 5 5 5 1 1 1
 LI 20 40 180 40
-[FIDOSHEET PCB]
+[FIDOSHEET Board]
 PS 10 10 5 5 1 1 1
 PL 20 40 80 40 5
-[FIDOLIB project]
 ```
 
-Programs that do not know `FIDOSHEET` skip the header line (it starts with `[`) and will merge extra-sheet primitives into one drawing.
+The headers are only written when there are two sheets or more: a file without them has one sheet, called `Foglio 1`. A name cannot contain `]`. Older programs show the objects of all the sheets in one drawing.
 
----
+## Libraries
 
-## Practical takeaways
+A library is a `.fcl` file, with the same objects as a drawing:
 
-1. **Sharing schematics** still works as copy-and-paste of FidoCAD text.
-2. **Objects keep their layer numbers** in every `.fcd` file.
-3. **Names, colours (including RGBA), and visibility** travel with the drawing as `LD` lines under the header.
-4. **Grid and snap** are per sheet (`PS`). **Hide-origin** is project-wide (first `PS`). **Per-tool defaults** travel as `PD` lines.
-5. **A file without `LD`** opens with the four classic layers (plus extras if needed).
-6. **A file without `PS`** opens with the usual grid/snap defaults.
-7. **A file without `PD`** uses code defaults, or the old `PS` stroke/fill fields when present.
-8. **A file without `FIDOSHEET`** is one sheet. Two or more sheets are written as `[FIDOSHEET name]` blocks after the layer table.
-9. FidoRust always writes `LD`, `PD`, and `PS` when you save.
+```text
+[FIDOLIB My library]
+[C01 Loose component]
+LI 100 100 120 100
+{Power supply}
+[C02 Regulator]
+LI 100 100 120 100
+{Empty section}
+```
+
+`[key name]` opens a component, whose origin is the point 100, 100. `{name}` opens a section: a component belongs to the last one above it, so those outside every section come first.
+
+- **Built-in libraries** come with FidoRust, and drawings refer to them.
+- **User libraries** are created in the app or imported from `.fcl` files. They stay on the device: placing one of their components copies it into the project library, together with the ones it is made of.
+- **The project library** is saved at the end of the drawing, in a `[FIDOLIB project]` block. Whoever opens the drawing has all it needs.
+
+A file that refers to a user library (`MC … stem.key`) still opens if that library is on the device. Saving it copies the components into the project library.

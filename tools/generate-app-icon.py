@@ -1,21 +1,20 @@
 #!/usr/bin/env python3
-"""Generate FidoCAD app icon: copper plate with a schematic letter F.
+"""Draw the icons of the app: a copper plate with a schematic letter F.
 
-Windows/Linux/web keep a full-bleed superellipse. macOS does not remask
-.icns — the Dock draws whatever silhouette is in the file — so the Mac
-asset is composited on Apple's Big Sur icon grid:
+On Windows, Linux and the web the plate is a superellipse that fills the icon. The macOS Dock draws
+the icon as it is, so that one is on Apple's grid instead: a plate of 824 in a canvas of 1024, with
+continuous corners and a shadow. Otherwise it would look larger and rounder than the others.
 
-  1024 canvas, 824 plate, radius 185.4, continuous-corner smoothing 0.7,
-  plus the template drop shadow. Otherwise the tile reads larger and
-  rounder than every neighbouring app.
+https://developer.apple.com/design/human-interface-guidelines/app-icons
 
-See: https://developer.apple.com/design/human-interface-guidelines/app-icons
-     https://developer.apple.com/forums/thread/761179
+Needs numpy, Pillow and, for the macOS icon, iconutil.
 """
 
 from __future__ import annotations
 
 import math
+import subprocess
+import tempfile
 from pathlib import Path
 
 import numpy as np
@@ -30,19 +29,17 @@ SUPERSAMPLE = 4
 N = 5.0  # superellipse exponent (Windows / Linux / web)
 PAD_RATIO = 0.012
 
-# Apple's macOS app-icon grid, in 1024-canvas units. Measured against
-# shipping system icons (Calculator, Mail, Notes, …) and Apple's template.
+# Apple's grid, measured on the icons of the system.
 MAC_GRID = 1024
 MAC_ART = 824
 MAC_RADIUS_RATIO = 0.225  # 185.4 / 824
-MAC_SMOOTHING = 0.7  # 0 = circular arc; 0.7 matches Apple's continuous corner
+MAC_SMOOTHING = 0.7  # 0 is a circular arc
 MAC_SHADOW_ALPHA = 0.26
 MAC_SHADOW_BLUR = 16.0
 MAC_SHADOW_DY = 6.0
 
-# Schematic F in 1024 design space: same trace/via language as before.
-# Stem on the left, full top bar, shorter mid bar, stem continuing below.
-# Pad only at trace endpoints (the mid bar Tees into the stem with no via).
+# The F, on a canvas of 1024: its traces, and a pad at each end of them. The middle bar meets the
+# stem without a pad.
 STROKE = 58
 VIA_R = 54
 VIA_HOLE = 22
@@ -73,10 +70,6 @@ def superellipse(cx: float, cy: float, rx: float, ry: float, n: float, steps: in
     return pts
 
 
-def lerp(a: tuple[int, int, int], b: tuple[int, int, int], t: float):
-    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
-
-
 def svg_path(pts: list[tuple[float, float]]) -> str:
     d = [f"M {pts[0][0]:.2f} {pts[0][1]:.2f}"]
     d += [f"L {x:.2f} {y:.2f}" for x, y in pts[1:]]
@@ -84,127 +77,38 @@ def svg_path(pts: list[tuple[float, float]]) -> str:
     return " ".join(d)
 
 
-def _cubic(p0, p1, p2, p3, steps: int, skip_start: bool) -> list[tuple[float, float]]:
-    pts: list[tuple[float, float]] = []
-    start = 1 if skip_start else 0
-    for i in range(start, steps + 1):
-        t = i / steps
-        u = 1.0 - t
-        x = u**3 * p0[0] + 3 * u**2 * t * p1[0] + 3 * u * t**2 * p2[0] + t**3 * p3[0]
-        y = u**3 * p0[1] + 3 * u**2 * t * p1[1] + 3 * u * t**2 * p2[1] + t**3 * p3[1]
-        pts.append((x, y))
-    return pts
-
-
-def _svg_arc(
-    x1: float,
-    y1: float,
-    rx: float,
-    ry: float,
-    large: int,
-    sweep: int,
-    x2: float,
-    y2: float,
-    steps: int,
-) -> list[tuple[float, float]]:
-    """Sample an SVG endpoint-parameterized circular/elliptical arc, excluding the start."""
-    rx, ry = abs(rx), abs(ry)
-    if rx == 0 or ry == 0:
-        return [(x2, y2)]
-    dx = (x1 - x2) / 2.0
-    dy = (y1 - y2) / 2.0
-    lam = (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry)
-    if lam > 1:
-        s = math.sqrt(lam)
-        rx *= s
-        ry *= s
-    num = rx * rx * ry * ry - rx * rx * dy * dy - ry * ry * dx * dx
-    den = rx * rx * dy * dy + ry * ry * dx * dx
-    coef = math.sqrt(max(0.0, num / den))
-    if large == sweep:
-        coef = -coef
-    cxp = coef * (rx * dy) / ry
-    cyp = coef * -(ry * dx) / rx
-    cx = cxp + (x1 + x2) / 2.0
-    cy = cyp + (y1 + y2) / 2.0
-
-    def angle(ux: float, uy: float, vx: float, vy: float) -> float:
-        n = math.hypot(ux, uy) * math.hypot(vx, vy)
-        if n == 0:
-            return 0.0
-        cos_a = max(-1.0, min(1.0, (ux * vx + uy * vy) / n))
-        a = math.acos(cos_a)
-        if ux * vy - uy * vx < 0:
-            a = -a
-        return a
-
-    theta1 = angle(1, 0, (x1 - cx) / rx, (y1 - cy) / ry)
-    dtheta = angle((x1 - cx) / rx, (y1 - cy) / ry, (x2 - cx) / rx, (y2 - cy) / ry)
-    if not sweep and dtheta > 0:
-        dtheta -= 2 * math.pi
-    elif sweep and dtheta < 0:
-        dtheta += 2 * math.pi
-
-    pts: list[tuple[float, float]] = []
-    for i in range(1, steps + 1):
-        th = theta1 + dtheta * i / steps
-        pts.append((cx + rx * math.cos(th), cy + ry * math.sin(th)))
-    return pts
-
-
 def continuous_rounded_square(
-    x: float, y: float, side: float, radius: float, smoothing: float, steps: int = 24
+    x: float, y: float, side: float, radius: float, smoothing: float, steps: int
 ) -> list[tuple[float, float]]:
-    """Apple/Figma continuous-corner rounded square (clockwise from top-right)."""
-    r, s = radius, smoothing
-    p = (1 + s) * r
-    arc_measure = 90 * (1 - s)
-    arc = math.sin(math.radians(arc_measure / 2)) * r * math.sqrt(2)
-    angle_alpha = (90 - arc_measure) / 2
-    angle_beta = 45 * s
-    c = r * math.tan(math.radians(angle_alpha / 2)) * math.cos(math.radians(angle_beta))
-    d = c * math.tan(math.radians(angle_beta))
+    """A square with the corners of Apple and Figma: an arc, and a curve from it to each side."""
+    arc_angle = math.radians(90 * (1 - smoothing))
+    arc = math.sin(arc_angle / 2) * radius * math.sqrt(2)
+    beta = math.radians(45 * smoothing)
+    c = radius * math.tan((math.pi / 2 - arc_angle) / 4) * math.cos(beta)
+    d = c * math.tan(beta)
+    p = (1 + smoothing) * radius
     b = (p - arc - c - d) / 3
     a = 2 * b
 
-    pts: list[tuple[float, float]] = []
+    # The top right corner, as the distances from the top and from the right side. It is symmetric.
+    curve = [(p, 0.0), (p - a, 0.0), (p - a - b, 0.0), (p - a - b - c, d)]
+    half = []
+    for i in range(steps + 1):
+        t = i / steps
+        weights = ((1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t**2, t**3)
+        half.append(tuple(sum(w * q[k] for w, q in zip(weights, curve)) for k in (0, 1)))
+    arc_points = []
+    for i in range(1, steps):
+        angle = math.pi / 4 + arc_angle * (0.5 - i / steps)
+        arc_points.append((radius - radius * math.cos(angle), radius - radius * math.sin(angle)))
+    corner = half + arc_points + [(v, u) for u, v in reversed(half)]
 
-    def cubic_rel(p0, dx1, dy1, dx2, dy2, dx, dy):
-        p1 = (p0[0] + dx1, p0[1] + dy1)
-        p2 = (p0[0] + dx2, p0[1] + dy2)
-        p3 = (p0[0] + dx, p0[1] + dy)
-        pts.extend(_cubic(p0, p1, p2, p3, steps, skip_start=bool(pts)))
-        return p3
-
-    def arc_rel(p0, dx, dy):
-        end = (p0[0] + dx, p0[1] + dy)
-        pts.extend(_svg_arc(p0[0], p0[1], r, r, 0, 1, end[0], end[1], steps))
-        return end
-
-    cur = (x + side - p, y)
-    pts.append(cur)
-    cur = cubic_rel(cur, a, 0, a + b, 0, a + b + c, d)
-    cur = arc_rel(cur, arc, arc)
-    cur = cubic_rel(cur, d, c, d, b + c, d, a + b + c)
-
-    cur = (x + side, y + side - p)
-    pts.append(cur)
-    cur = cubic_rel(cur, 0, a, 0, a + b, -d, a + b + c)
-    cur = arc_rel(cur, -arc, arc)
-    cur = cubic_rel(cur, -c, d, -(b + c), d, -(a + b + c), d)
-
-    cur = (x + p, y + side)
-    pts.append(cur)
-    cur = cubic_rel(cur, -a, 0, -(a + b), 0, -(a + b + c), -d)
-    cur = arc_rel(cur, -arc, -arc)
-    cur = cubic_rel(cur, -d, -c, -d, -(b + c), -d, -(a + b + c))
-
-    cur = (x, y + p)
-    pts.append(cur)
-    cur = cubic_rel(cur, 0, -a, 0, -(a + b), d, -(a + b + c))
-    cur = arc_rel(cur, arc, -arc)
-    cubic_rel(cur, c, -d, b + c, -d, a + b + c, -d)
-    return pts
+    top_right = [(side - u, v) for u, v in corner]
+    points = []
+    for _ in range(4):
+        points += top_right
+        top_right = [(side - v, u) for u, v in top_right]
+    return [(x + u, y + v) for u, v in points]
 
 
 def write_svg(path: Path) -> None:
@@ -336,41 +240,14 @@ def write_ico(master: Image.Image, path: Path) -> None:
 
 
 def write_icns(master: Image.Image, path: Path) -> None:
-    import shutil
-    import subprocess
-    import tempfile
-
-    if shutil.which("iconutil") and shutil.which("sips"):
-        tmp = Path(tempfile.mkdtemp())
-        iconset = tmp / "icon.iconset"
+    with tempfile.TemporaryDirectory() as folder:
+        iconset = Path(folder) / "icon.iconset"
         iconset.mkdir()
-        mapping = {
-            "icon_16x16.png": 16,
-            "icon_16x16@2x.png": 32,
-            "icon_32x32.png": 32,
-            "icon_32x32@2x.png": 64,
-            "icon_128x128.png": 128,
-            "icon_128x128@2x.png": 256,
-            "icon_256x256.png": 256,
-            "icon_256x256@2x.png": 512,
-            "icon_512x512.png": 512,
-            "icon_512x512@2x.png": 1024,
-        }
-        for name, size in mapping.items():
-            dest = iconset / name
-            master.resize((size, size), Image.Resampling.LANCZOS).save(dest, "PNG")
-            subprocess.run(
-                ["sips", "-s", "format", "png", str(dest), "--out", str(dest)],
-                check=True,
-                capture_output=True,
-            )
+        for size in (16, 32, 128, 256, 512):
+            for scale, suffix in ((1, ""), (2, "@2x")):
+                image = master.resize((size * scale, size * scale), Image.Resampling.LANCZOS)
+                image.save(iconset / f"icon_{size}x{size}{suffix}.png", "PNG")
         subprocess.run(["iconutil", "-c", "icns", "-o", str(path), str(iconset)], check=True)
-        shutil.rmtree(tmp)
-        return
-
-    sizes = [16, 32, 64, 128, 256, 512, 1024]
-    frames = [master.resize((s, s), Image.Resampling.LANCZOS) for s in sizes]
-    frames[0].save(path, format="ICNS", append_images=frames[1:])
 
 
 def main() -> None:

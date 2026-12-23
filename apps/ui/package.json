@@ -6,13 +6,15 @@
 	"scripts": {
 		"dev:web": "vite",
 		"dev:desktop": "tauri dev",
-		"build": "npx tauri build",
+		"build": "tauri build",
+		"build:web": "npm run wasm && vite build",
 		"wasm": "wasm-pack build ../../crates/fidorust-wasm --target web --out-dir ../../apps/ui/src/wasm --out-name fidorust_wasm",
 		"bump": "prettier --write . && node ../../tools/bump.mjs",
 		"check": "npm run wasm && svelte-check --tsconfig ./tsconfig.json",
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
-		"test": "cargo test --workspace"
+		"test": "cargo test --workspace && npm run test:ui",
+		"test:ui": "vite build --config vite.test.config.ts --logLevel warn && node --test \"dist-test/*.test.js\""
 	},
 	"devDependencies": {
 		"@sveltejs/vite-plugin-svelte": "^5.1.0",

@@ -1,6 +1,6 @@
 //! Sections: folders that organize the project library.
 
-use super::Editor;
+use crate::editor::Editor;
 use crate::library::{sanitize_section_name, Library};
 
 impl Editor {
@@ -10,7 +10,7 @@ impl Editor {
         if name.is_empty() {
             return None;
         }
-        self.libs.ensure_user_libraries();
+        self.libs.ensure_project();
         let name = self.libs.project()?.unique_section_name(&name);
         self.edit_sections(|project| project.sections.push(name.clone()));
         Some(name)
@@ -52,11 +52,8 @@ impl Editor {
     fn edit_sections(&mut self, edit: impl FnOnce(&mut Library)) {
         self.push_project_undo();
         if let Some(project) = self.libs.project_mut() {
-            project.sections = project
-                .section_names()
-                .into_iter()
-                .map(Into::into)
-                .collect();
+            let names = project.section_names().into_iter();
+            project.sections = names.map(str::to_string).collect();
             edit(project);
         }
         self.bump_libs_rev();

@@ -1,51 +1,59 @@
+import type { ExportFormat } from '../export/options';
 import type { PropFormField } from '../lib/propForm';
-import type { ExportFormat } from '../lib/exportOptions';
-
-export type DialogState =
-	| { kind: 'deleteLayer'; index: number }
-	| { kind: 'deleteComponent'; stem: string; key: string }
-	| { kind: 'deleteLibrary'; stem: string }
-	| { kind: 'about' }
-	| { kind: 'technologies' }
-	| { kind: 'projectSettings'; section?: import('./projectSettings').ProjectSettingsSection }
-	| { kind: 'sheetSettings' }
-	| { kind: 'deleteSheet'; index: number }
-	| { kind: 'properties'; fields: PropFormField[] }
-	| { kind: 'error'; message: string }
-	| { kind: 'discard' }
-	| { kind: 'openFcd' }
-	| { kind: 'shareLink'; url: string }
-	| { kind: 'shareFcd'; text: string }
-	| { kind: 'export'; format: ExportFormat }
-	| { kind: 'unresolvedComponents'; items: UnresolvedComponent[] }
-	| { kind: 'componentLayerWarning' }
-	| { kind: 'license' }
-	| { kind: 'autoroute' };
+import type { SettingsSection } from './tools';
 
 export type UnresolvedComponent = { name: string; count: number };
 
-export type AutoroutePrefs = {
-	width?: number;
-	clearance?: number;
-	jumpers?: boolean;
-	diagonal?: boolean;
-	replace?: boolean;
+export type Confirm = {
+	title: string;
+	body: string;
+	/** Text of the button that goes on. */
+	action: string;
+	danger?: boolean;
+	onConfirm: () => void;
 };
 
-/**
- * Single dialog slot. Kind `deleteLayer` is listed first: Escape used to clear
- * `pendingDeleteLayer` before any other flag in `onKey`.
- */
-export class Dialogs {
-	dialog = $state<DialogState | null>(null);
-	isOpen = $derived(this.dialog !== null);
-	autoroutePrefs = $state<AutoroutePrefs>({});
+export type DialogState =
+	| ({ kind: 'confirm' } & Confirm)
+	| { kind: 'message'; title?: string; body: string }
+	| { kind: 'openProject'; onOpen: () => void; onInclude: () => void }
+	| { kind: 'unresolvedComponents'; items: UnresolvedComponent[] }
+	| { kind: 'deleteLayer'; index: number }
+	| { kind: 'properties'; fields: PropFormField[] }
+	| { kind: 'projectSettings'; section: SettingsSection }
+	| { kind: 'sheetSettings' }
+	| { kind: 'export'; format: ExportFormat }
+	/** The link is `null` while it is being made. */
+	| { kind: 'shareLink'; url: string | null }
+	| { kind: 'shareFcd'; text: string }
+	| { kind: 'license'; onActivated: () => void }
+	| { kind: 'autoroute' }
+	| { kind: 'about' }
+	| { kind: 'technologies' };
 
-	open(d: DialogState) {
-		this.dialog = d;
+/** There is at most one dialog. */
+export class Dialogs {
+	current = $state.raw<DialogState | null>(null);
+
+	open(dialog: DialogState) {
+		this.current = dialog;
 	}
 
-	close() {
-		this.dialog = null;
+	confirm(options: Confirm) {
+		this.open({ kind: 'confirm', ...options });
+	}
+
+	showError(error: unknown) {
+		this.open({ kind: 'message', body: String(error) });
+	}
+
+	close = () => {
+		this.current = null;
+	};
+
+	/** Close the dialog, which takes its props away, then go on: it may open another one. */
+	finish(goOn: () => void) {
+		this.close();
+		goOn();
 	}
 }

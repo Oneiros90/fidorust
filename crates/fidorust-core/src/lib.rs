@@ -10,34 +10,31 @@ pub mod hit;
 pub mod labels;
 pub mod layers;
 pub mod library;
+mod naming;
 pub mod primitive;
 pub mod properties;
+mod reorder;
 
 pub use document::{
-    default_sheet_name, sheet_copy_name, Document, PadDefaults, PrimitiveDefaults, ProjectSettings,
-    ShapeDefaults, Sheet, TextDefaults, DEFAULT_SHEET_NAME,
+    default_sheet_name, Document, GridSettings, PadDefaults, PrimitiveDefaults, ShapeDefaults,
+    Sheet, TextDefaults, DEFAULT_SHEET_NAME,
 };
 pub use editor::{
     CanvasPalette, CanvasTheme, DblClickAction, Editor, EditorError, LabelLine, OverlayStroke,
-    OverlayTint, PaneState, SameTarget, TextEditSession, Tool, ViewOverlay,
+    OverlayTint, SameTarget, TextEditSession, Tool, ViewOverlay,
 };
 pub use fcd::{
     parse_document, parse_document_with_project_library, parse_library, serialize_document,
-    serialize_document_with_policy, ParseError, SaveLibraryPolicy,
+    ParseError,
 };
-pub use geom::{Aabb, Point, Transform};
-pub use layers::{ExportLayerOverlay, LayerId, LayerSet, MAX_LAYERS, MICRON_PER_LU};
-pub use library::{ComponentDef, Library, LibraryKind, LibrarySet, LOCAL_STEM, PROJECT_STEM};
+pub use geom::{Aabb, Point, Transform, WorldPos};
+pub use layers::{ExportLayerOverlay, LayerId, LayerSet, MAX_LAYERS};
+pub use library::{ComponentDef, Library, LibraryKind, LibrarySet, PROJECT_STEM};
 pub use primitive::{
     Bezier, ComponentRef, Connection, Ellipse, Line, PadAccess, PadStyle, PcbBoard, PcbPad,
-    PcbTrack, Pin, Poly, Primitive, Rect, Text, TextLayout, TextStyle, DEFAULT_FONT,
+    PcbTrack, Pin, Poly, Primitive, Rect, Text, TextLayout, DEFAULT_FONT,
 };
 pub use properties::{PropFormField, PropPatch};
-
-/// Compatibility path used by tests and sibling crates (`fidorust_core::parse::…`).
-pub use fcd as parse;
-/// Compatibility path used by tests and sibling crates (`fidorust_core::serialize::…`).
-pub use fcd as serialize;
 
 /// Insertion origin in component definition space (FidoCAD `MC` local origin).
 pub const COMPONENT_ORIGIN: Point = Point { x: 100, y: 100 };

@@ -6,7 +6,7 @@
 	"build": {
 		"beforeDevCommand": "npm run dev:web",
 		"devUrl": "http://localhost:5173",
-		"beforeBuildCommand": "npm run wasm && npx vite build",
+		"beforeBuildCommand": "npm run build:web",
 		"frontendDist": "../dist"
 	},
 	"app": {
