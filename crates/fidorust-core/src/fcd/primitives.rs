@@ -69,12 +69,12 @@ pub fn parse_primitive_line(line: &str) -> Option<Primitive> {
 /// Coordinates, then the layer when their number is odd.
 fn poly_points(args: &TokenCursor) -> Option<(Vec<Point>, LayerId)> {
     let numbers = args.numbers();
-    let pairs = numbers.chunks_exact(2);
-    let layer = pairs.remainder().first().copied().map(LayerId::from_i32);
+    let (pairs, rest) = numbers.as_chunks();
+    let layer = rest.first().copied().map(LayerId::from_i32);
     if pairs.len() < 2 {
         return None;
     }
-    let pts = pairs.map(|xy| Point::new(xy[0], xy[1])).collect();
+    let pts = pairs.iter().map(|&[x, y]| Point::new(x, y)).collect();
     Some((pts, layer.unwrap_or_default()))
 }
 

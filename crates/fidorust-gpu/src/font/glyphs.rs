@@ -75,8 +75,8 @@ fn glyph_bounds(font: &str, ch: char) -> Option<[f32; 4]> {
 /// True if a character has ink at `(u, v)`.
 fn glyph_covers(font: &str, ch: char, u: f32, v: f32) -> bool {
     with_glyphs(font, |glyphs| {
-        let mut triangles = glyphs.get(ch).chunks_exact(3);
-        triangles.any(|t| in_triangle([u, v], [t[0], t[1], t[2]]))
+        let (triangles, _) = glyphs.get(ch).as_chunks();
+        triangles.iter().any(|&t| in_triangle([u, v], t))
     })
 }
 

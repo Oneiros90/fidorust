@@ -1,0 +1,3 @@
+# The same files on every system: Git for Windows would change the ends of the lines, which tests
+# and drawings depend on.
+* -text
