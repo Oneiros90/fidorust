@@ -7,7 +7,7 @@ use fidorust_gpu::tessellate::{scene_to_thumb_svg, tessellate_primitives};
 use wasm_bindgen::JsValue;
 
 use crate::json::{
-    to_json, ComponentCursorDto, CreatedComponentDto, UnresolvedComponentDto, UserLibBlob,
+    to_json, ComponentCursorDto, ComponentIdDto, UnresolvedComponentDto, UserLibBlob,
 };
 use crate::{to_js, App};
 
@@ -15,10 +15,6 @@ pub(crate) fn set_pending_component(app: &mut App, name: &str) {
     app.editor.set_pending_component(Some(name.to_string()));
     app.editor.adopt_component_tool();
     app.editor.clear_hover();
-}
-
-pub(crate) fn set_pending_follow(app: &mut App, on: bool) {
-    app.editor.set_pending_follow(on);
 }
 
 pub(crate) fn place_component_at(app: &mut App, name: &str, sx: f32, sy: f32) {
@@ -83,7 +79,7 @@ pub(crate) fn create_component_from_selection(
         .editor
         .create_component_from_selection(target, display_name)
     {
-        Some((stem, key)) => to_json(&CreatedComponentDto { stem, key }, "{}"),
+        Some((stem, key)) => to_json(&ComponentIdDto { stem, key }, "{}"),
         None => String::new(),
     }
 }
@@ -132,10 +128,21 @@ pub(crate) fn delete_component(app: &mut App, stem: &str, key: &str) -> bool {
     app.editor.delete_component(stem, key)
 }
 
-pub(crate) fn move_component(app: &mut App, stem: &str, key: &str, dest_stem: &str) -> String {
-    app.editor
-        .move_component(stem, key, dest_stem)
-        .unwrap_or_default()
+pub(crate) fn move_components(
+    app: &mut App,
+    items_json: &str,
+    dest_stem: &str,
+    section: &str,
+) -> String {
+    let items: Vec<ComponentIdDto> = serde_json::from_str(items_json).unwrap_or_default();
+    let items: Vec<(String, String)> = items.into_iter().map(|i| (i.stem, i.key)).collect();
+    let moved: Vec<ComponentIdDto> = app
+        .editor
+        .move_components(&items, dest_stem, section)
+        .into_iter()
+        .map(|(stem, key)| ComponentIdDto { stem, key })
+        .collect();
+    to_json(&moved, "[]")
 }
 
 pub(crate) fn load_user_libraries(app: &mut App, json: &str) {

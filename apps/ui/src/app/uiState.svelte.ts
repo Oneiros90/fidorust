@@ -1,4 +1,4 @@
-import type { TextEdit } from './engineTypes';
+import type { LibraryRef, TextEdit } from './engineTypes';
 import { RIGHT_PANEL_COLLAPSE_QUERY } from '../lib/constants';
 
 export class UiState {
@@ -8,6 +8,7 @@ export class UiState {
 		| { kind: 'layer'; x: number; y: number; index: number }
 		| { kind: 'libraryItem'; x: number; y: number; stem: string; key: string }
 		| { kind: 'library'; x: number; y: number; stem: string }
+		| { kind: 'section'; x: number; y: number; name: string }
 		| { kind: 'sheet'; x: number; y: number; pane: number; index: number }
 		| { kind: 'tool'; x: number; y: number; toolId: string }
 		| null
@@ -28,7 +29,13 @@ export class UiState {
 		user: true,
 		builtin: true
 	});
-	libraryFocus = $state<{ stem: string; key: string } | null>(null);
+	editingSection = $state<string | null>(null);
+	/** Last library component clicked or revealed. Shift+click extends from here. */
+	libraryFocus = $state<LibraryRef | null>(null);
+	/** Raw list behind `AppSession.librarySelection`, which is the one to read. */
+	librarySelection = $state.raw<LibraryRef[]>([]);
+	/** Folder under the pointer that would take the components being dragged. */
+	libraryDropTarget = $state.raw<{ stem: string; section: string } | null>(null);
 	expandedLibCats = $state<Record<string, boolean>>({});
 	libraryReveal = $state(0);
 

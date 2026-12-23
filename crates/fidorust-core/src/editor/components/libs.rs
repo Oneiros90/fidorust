@@ -64,7 +64,7 @@ impl Editor {
         let Some(project) = self.libs.project() else {
             return false;
         };
-        if project.components.is_empty() {
+        if project.components.is_empty() && project.sections.is_empty() {
             return false;
         }
         if self
@@ -80,6 +80,7 @@ impl Editor {
         });
         if let Some(project) = self.libs.project_mut() {
             project.components.clear();
+            project.sections.clear();
         }
         self.selected.clear();
         self.bump_libs_rev();
@@ -107,13 +108,6 @@ impl Editor {
         self.doc.for_each_primitives_mut(|prims| {
             explode_library_instances(prims, &mut self.libs, stem);
         });
-        if let Some(pending) = &self.pending_component {
-            let prefix = format!("{stem}.");
-            if pending.len() > prefix.len() && pending[..prefix.len()].eq_ignore_ascii_case(&prefix)
-            {
-                self.pending_component = None;
-            }
-        }
         self.libs.remove_library(stem);
         self.selected.clear();
         self.bump_libs_rev();

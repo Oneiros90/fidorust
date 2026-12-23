@@ -834,6 +834,9 @@ pub fn parse_library(text: &str) -> Result<Library, ParseError> {
         if line.starts_with('{') && line.ends_with('}') {
             flush(&mut lib, &mut current);
             category = line.trim_matches(|c| c == '{' || c == '}').to_string();
+            if !category.is_empty() && !lib.sections.contains(&category) {
+                lib.sections.push(category.clone());
+            }
             continue;
         }
         if line.starts_with('[') && line.ends_with(']') {

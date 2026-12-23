@@ -22,6 +22,13 @@ fn mc(name: &str) -> Primitive {
     })
 }
 
+fn move_one(ed: &mut Editor, stem: &str, key: &str, dest_stem: &str) -> String {
+    let moved = ed.move_components(&[(stem.into(), key.into())], dest_stem, "");
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0].0, dest_stem);
+    moved[0].1.clone()
+}
+
 #[test]
 fn create_from_selection_replaces_with_instance() {
     let mut ed = Editor::new(builtin_libraries());
@@ -157,7 +164,7 @@ fn move_project_component_to_user_library_keeps_instances() {
         .create_component_from_selection(PROJECT_STEM, "Moved")
         .unwrap();
     let dest = ed.create_user_library("Device");
-    let dest_key = ed.move_component(PROJECT_STEM, &key, &dest).unwrap();
+    let dest_key = move_one(&mut ed, PROJECT_STEM, &key, &dest);
     assert!(ed.libs().project().unwrap().find(&key).is_some());
     assert!(ed.libs().library(&dest).unwrap().find(&dest_key).is_some());
     match &ed.doc().primitives[0] {
@@ -1391,7 +1398,7 @@ fn move_user_component_between_libraries_rewrites_legacy_refs() {
     ed.import_library(user_box_lib());
     ed.doc_mut().insert(mc("Mine.C01"));
     let dest = ed.create_user_library("Other");
-    let dest_key = ed.move_component("Mine", "C01", &dest).unwrap();
+    let dest_key = move_one(&mut ed, "Mine", "C01", &dest);
     match &ed.doc().primitives[0] {
         Primitive::Component(c) => assert_eq!(c.name, format!("{dest}.{dest_key}")),
         other => panic!("expected rewritten leftover ref, got {other:?}"),

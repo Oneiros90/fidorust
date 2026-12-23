@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { getAppSession } from '../app/appContext';
-	import { componentFullName } from '../lib/libraryDrag';
 	import { libraryItemSelector, searchComponents } from './libraryList';
 	import LibraryItem from './LibraryItem.svelte';
 	import LibraryFolder from './LibraryFolder.svelte';
@@ -13,13 +12,6 @@
 	const hits = $derived(
 		searching ? searchComponents(app.libs, query, (lib) => app.libraryTitle(lib.stem)) : []
 	);
-
-	function itemSelected(stem: string, key: string) {
-		return (
-			app.status.pending_component === componentFullName(stem, key) ||
-			(app.libraryFocus?.stem === stem && app.libraryFocus?.key === key)
-		);
-	}
 
 	async function scrollFocusedItem(stem: string, key: string) {
 		const selector = libraryItemSelector(stem, key);
@@ -90,10 +82,7 @@
 						label={hit.name}
 						origin={hit.origin}
 						writable={hit.writable}
-						selected={itemSelected(hit.stem, hit.key)}
 						theme={app.theme}
-						onPick={app.pickComponent}
-						onArmDrag={app.armLibraryDrag}
 					/>
 				{/each}
 			{/if}

@@ -9,7 +9,9 @@
 	const isProject = $derived(stem === 'project');
 </script>
 
-{#if !isProject}
+{#if isProject}
+	<MenuItem label={app.t.createSection} onclick={() => app.createSection()} />
+{:else}
 	<MenuItem label={app.t.renameLibrary} onclick={() => app.beginRenameLibrary(stem)} />
 {/if}
 <MenuItem label={app.t.exportLibrary} onclick={() => app.exportLibrary(stem)} />

@@ -178,6 +178,10 @@ export const it: typeof en = {
 	deleteLibrary: 'Elimina',
 	renameLibrary: 'Rinomina',
 	newLibrary: 'Nuova libreria',
+	createSection: 'Crea sezione',
+	newSection: 'Nuova sezione',
+	emptySection: 'Trascina qui i componenti',
+	deleteSectionHint: 'Elimina la sezione. I componenti restano nella libreria di progetto.',
 	deleteProjectLibraryTitle: 'Svuota libreria di progetto',
 	deleteProjectLibraryBody:
 		'Tutte le istanze dei componenti di progetto verranno splittate e la libreria di progetto verrà svuotata.',

@@ -297,11 +297,18 @@ impl Editor {
         self.push_project_undo();
         self.libs.ensure_user_libraries();
 
-        let mut incoming_defs = incoming_project
-            .map(|lib| lib.components)
+        let (mut incoming_defs, incoming_sections) = incoming_project
+            .map(|lib| (lib.components, lib.sections))
             .unwrap_or_default();
-        if !incoming_defs.is_empty() {
+        if !incoming_defs.is_empty() || !incoming_sections.is_empty() {
             merge_project_components(&mut self.libs, &mut incoming.sheets, &mut incoming_defs);
+            if let Some(project) = self.libs.project_mut() {
+                for section in incoming_sections {
+                    if !project.sections.contains(&section) {
+                        project.sections.push(section);
+                    }
+                }
+            }
             self.bump_libs_rev();
         }
 

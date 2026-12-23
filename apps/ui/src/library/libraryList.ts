@@ -1,4 +1,4 @@
-import type { LibraryComponent, LibraryEntry } from '../app/engineTypes';
+import type { LibraryComponent, LibraryEntry, LibraryRef } from '../app/engineTypes';
 
 const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
 
@@ -37,6 +37,14 @@ export function categoryForComponent(
 
 export function libraryItemSelector(stem: string, key: string) {
 	return `[data-lib-stem="${CSS.escape(stem)}"][data-lib-key="${CSS.escape(key)}"]`;
+}
+
+/** Library items on screen or a scroll away, top to bottom: those in closed folders are left out. */
+export function visibleLibraryItems(): LibraryRef[] {
+	const items = document.querySelectorAll<HTMLElement>('#library-tree [data-lib-key]');
+	return Array.from(items)
+		.filter((el) => !el.closest('details:not([open])'))
+		.map((el) => ({ stem: el.dataset.libStem ?? '', key: el.dataset.libKey ?? '' }));
 }
 
 export function flattenLibrary(lib: LibraryEntry): LibraryComponent[] {

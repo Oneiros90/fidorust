@@ -53,6 +53,10 @@ export function ensureLegacyPaneApi(app: WasmApp): WasmApp {
 	fill('set_typed_text', () => false);
 	fill('set_show_label_lines', () => false);
 	fill('set_snap_bypass', () => false);
+	fill('create_section', () => '');
+	fill('rename_section', () => false);
+	fill('delete_section', () => false);
+	fill('move_components', () => '[]');
 	fill('apply_sheet_settings', (json) => a.apply_project_settings(json));
 	fill('add_sheet_on', () => (typeof a.add_sheet === 'function' ? a.add_sheet() : 0));
 	if (typeof a['toggle_common_nodes'] !== 'function') {

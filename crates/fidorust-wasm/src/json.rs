@@ -183,8 +183,8 @@ pub struct ComponentCursorDto {
     pub h: f32,
 }
 
-#[derive(Serialize)]
-pub struct CreatedComponentDto {
+#[derive(Serialize, Deserialize)]
+pub struct ComponentIdDto {
     pub stem: String,
     pub key: String,
 }

@@ -31,7 +31,7 @@ impl Editor {
         };
         let p = self.doc.primitives.get(index)?;
         let editable = p.is_nameable() || matches!(p, Primitive::Text(_));
-        (editable && !self.scene_follows_pointer()).then_some(index)
+        (editable && !self.gesture_in_progress()).then_some(index)
     }
 
     /// True when one component, pad, pin or text is selected and nothing is being dragged or drawn.

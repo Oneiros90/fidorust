@@ -51,3 +51,18 @@ fn registered_fonts_start_with_courier_prime() {
     );
     assert!(app.font_file_bytes("Courier Prime").len() > 1000);
 }
+
+#[test]
+fn component_to_place_follows_the_pointer_across_panes() {
+    let mut app = App::new();
+    app.set_split(true);
+    app.set_pending_component("080");
+    let active = |app: &App| -> u64 {
+        let status: serde_json::Value = serde_json::from_str(&app.status_json()).unwrap();
+        status["active_pane"].as_u64().unwrap()
+    };
+    app.pointer_move_on(0, 100.0, 100.0);
+    assert_eq!(active(&app), 0);
+    app.pointer_move_on(1, 100.0, 100.0);
+    assert_eq!(active(&app), 1);
+}

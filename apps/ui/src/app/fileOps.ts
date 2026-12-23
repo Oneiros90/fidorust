@@ -91,6 +91,7 @@ export function applyLoaded(s: AppSession, load: (app: WasmApp) => void, name: s
 	if (!s.engine) return;
 	try {
 		s.engine.mutate(load);
+		s.ui.librarySelection = [];
 		s.fileHandleName = name;
 		s.error = '';
 		markClean(s);
@@ -197,6 +198,7 @@ export function requestNewDoc(s: AppSession) {
 
 export function newDoc(s: AppSession) {
 	s.engine?.mutate((app) => app.new_doc());
+	s.ui.librarySelection = [];
 	s.fileHandleName = 'untitled.fcd';
 	markClean(s);
 }

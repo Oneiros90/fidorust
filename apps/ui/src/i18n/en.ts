@@ -177,6 +177,10 @@ export const en = {
 	deleteLibrary: 'Delete',
 	renameLibrary: 'Rename',
 	newLibrary: 'New library',
+	createSection: 'Create section',
+	newSection: 'New section',
+	emptySection: 'Drag components here',
+	deleteSectionHint: 'Delete the section. Its components stay in the project library.',
 	deleteProjectLibraryTitle: 'Clear project library',
 	deleteProjectLibraryBody:
 		'All instances of project components will be split, and the project library will be emptied.',

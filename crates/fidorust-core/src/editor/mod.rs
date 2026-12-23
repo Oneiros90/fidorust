@@ -85,8 +85,6 @@ pub struct Editor {
     pan: (f32, f32),
     pending_component: Option<String>,
     pending_rotations: u8,
-    /// Ghost-at-cursor and RMB rotate only while a library drag is in progress.
-    pending_follow: bool,
     pending_text: String,
     /// Text being edited in place.
     editing_text: Option<usize>,
@@ -140,7 +138,6 @@ impl Editor {
             pan: (FIT_MARGIN, FIT_MARGIN),
             pending_component: None,
             pending_rotations: 0,
-            pending_follow: false,
             pending_text: "TEXT".into(),
             editing_text: None,
             typed_text: None,
@@ -174,7 +171,6 @@ impl Editor {
         self.cancel_draft();
         if tool != Tool::Component {
             self.pending_component = None;
-            self.pending_follow = false;
         }
     }
 
@@ -489,9 +485,14 @@ impl Editor {
         self.view_overlay[pane.min(1)] = overlay;
     }
 
-    /// True while the scene must follow the pointer (drag, draft, or pending component).
+    /// True while the scene must follow the pointer (drag, draft, or component to place).
     pub fn scene_follows_pointer(&self) -> bool {
-        self.drag.is_some() || self.draft.is_some() || self.pending_follow
+        self.gesture_in_progress() || self.placing_component()
+    }
+
+    /// True while a drag or a draft ties the pointer to the pane where it started.
+    pub fn gesture_in_progress(&self) -> bool {
+        self.drag.is_some() || self.draft.is_some()
     }
 
     pub fn selection_props_form(&self) -> Vec<crate::properties::PropFormField> {

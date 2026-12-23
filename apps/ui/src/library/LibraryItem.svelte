@@ -14,10 +14,7 @@
 		label,
 		origin = '',
 		writable,
-		selected,
-		theme,
-		onPick,
-		onArmDrag
+		theme
 	}: {
 		engine: Engine | null;
 		stem: string;
@@ -25,14 +22,12 @@
 		label: string;
 		origin?: string;
 		writable: boolean;
-		selected: boolean;
 		theme: Theme;
-		onPick: (stem: string, key: string) => void;
-		onArmDrag: (name: string, e: PointerEvent) => void;
 	} = $props();
 
 	const app = getAppSession();
 	const name = $derived(componentFullName(stem, componentKey));
+	const selected = $derived(app.isLibraryItemSelected(stem, componentKey));
 	const editing = $derived(
 		app.editingLibraryField?.stem === stem && app.editingLibraryField?.key === componentKey
 			? app.editingLibraryField.field
@@ -71,8 +66,7 @@
 	});
 
 	function pick() {
-		onPick(stem, componentKey);
-		app.libraryFocus = { stem, key: componentKey };
+		app.pickComponent(stem, componentKey);
 	}
 
 	function onDblClick(e: MouseEvent) {
@@ -90,8 +84,12 @@
 	function onPointerDown(e: PointerEvent) {
 		if (e.button !== 0) return;
 		if (e.target instanceof HTMLInputElement) return;
-		pick();
-		onArmDrag(name, e);
+		app.pressLibraryItem({ stem, key: componentKey }, e);
+	}
+
+	/** The pointer already did its part; this is a click from the keyboard or a screen reader. */
+	function onClick(e: MouseEvent) {
+		if (e.detail === 0) pick();
 	}
 
 	function onKey(e: KeyboardEvent) {
@@ -104,6 +102,7 @@
 		if (e.key === 'Delete' && writable) {
 			e.preventDefault();
 			e.stopPropagation();
+			if (app.librarySelection.length > 0) return;
 			app.requestDeleteComponent(stem, componentKey);
 		}
 	}
@@ -112,7 +111,6 @@
 		if (!writable) return;
 		e.preventDefault();
 		e.stopPropagation();
-		pick();
 		app.openLibraryItemContextMenu(e.clientX, e.clientY, stem, componentKey);
 	}
 
@@ -154,7 +152,7 @@
 	data-lib-stem={stem}
 	data-lib-key={componentKey}
 	title={origin ? `${label} — ${origin}` : label}
-	onclick={pick}
+	onclick={onClick}
 	ondblclick={onDblClick}
 	onkeydown={onKey}
 	onpointerdown={onPointerDown}

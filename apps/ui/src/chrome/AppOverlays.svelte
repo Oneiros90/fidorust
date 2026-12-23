@@ -22,6 +22,7 @@
 	import ComponentGhost from '../library/ComponentGhost.svelte';
 	import LibraryItemContextMenu from '../library/LibraryItemContextMenu.svelte';
 	import LibraryContextMenu from '../library/LibraryContextMenu.svelte';
+	import SectionContextMenu from '../library/SectionContextMenu.svelte';
 	import ContextMenu from '../menus/ContextMenu.svelte';
 	import EditMenu from '../menus/EditMenu.svelte';
 	import LayerContextMenu from '../layers/LayerContextMenu.svelte';
@@ -71,6 +72,8 @@
 			<SheetContextMenu pane={app.ctxMenu.pane} index={app.ctxMenu.index} />
 		{:else if app.ctxMenu.kind === 'library'}
 			<LibraryContextMenu stem={app.ctxMenu.stem} />
+		{:else if app.ctxMenu.kind === 'section'}
+			<SectionContextMenu name={app.ctxMenu.name} />
 		{:else if app.ctxMenu.kind === 'tool'}
 			<ToolContextMenu toolId={app.ctxMenu.toolId} />
 		{:else}

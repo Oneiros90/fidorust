@@ -356,7 +356,7 @@ fn serialize_document_body(doc: &Document, libs: Option<&LibrarySet>) -> String 
     out.push_str(&serialize_pcb_ext(doc));
     if let Some(libs) = libs {
         if let Some(project) = libs.project() {
-            if !project.components.is_empty() {
+            if !project.components.is_empty() || !project.sections.is_empty() {
                 out.push_str(&serialize_library(project));
             }
         }
@@ -388,29 +388,20 @@ pub fn serialize_library(lib: &Library) -> String {
     out.push_str("[FIDOLIB ");
     out.push_str(header);
     out.push_str("]\r\n");
-    let mut last_cat: Option<&str> = None;
-    for c in &lib.components {
-        let cat = if c.category.is_empty() {
-            None
-        } else {
-            Some(c.category.as_str())
-        };
-        if cat != last_cat {
-            if let Some(cat) = cat {
-                out.push('{');
-                out.push_str(cat);
-                out.push_str("}\r\n");
-            }
-            last_cat = cat;
-        }
-        out.push('[');
-        out.push_str(&c.key);
-        out.push(' ');
-        out.push_str(&c.name);
-        out.push_str("]\r\n");
-        push_primitives(&mut out, &c.primitives);
+    // A component belongs to the last `{section}` line above it: loose ones come first.
+    push_components(&mut out, lib, "");
+    for section in lib.section_names() {
+        out.push_str(&format!("{{{section}}}\r\n"));
+        push_components(&mut out, lib, section);
     }
     out
+}
+
+fn push_components(out: &mut String, lib: &Library, section: &str) {
+    for c in lib.components_in(section) {
+        out.push_str(&format!("[{} {}]\r\n", c.key, c.name));
+        push_primitives(out, &c.primitives);
+    }
 }
 
 pub fn serialize_clipboard(prims: &[Primitive]) -> String {

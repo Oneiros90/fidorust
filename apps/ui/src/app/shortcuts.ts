@@ -72,8 +72,19 @@ export const APP_SHORTCUTS: Shortcut[] = [
 		}
 	},
 	{
+		// Always taken, so an instance that cannot be edited does not reach the browser.
 		key: 'm',
 		meta: true,
+		shift: true,
+		run: (app, e) => {
+			e.preventDefault();
+			if (app.status.can_edit_component) app.editSelectedComponent();
+		}
+	},
+	{
+		key: 'm',
+		meta: true,
+		shift: false,
 		when: (app) => app.status.selected > 0,
 		run: (app, e) => {
 			e.preventDefault();
@@ -89,6 +100,19 @@ export const APP_SHORTCUTS: Shortcut[] = [
 		run: (app, e) => {
 			e.preventDefault();
 			app.openAutoroute();
+		}
+	},
+	{
+		key: 'Escape',
+		when: (app) =>
+			!app.menu &&
+			!app.ctxMenu &&
+			(app.status.tool === 'component' ||
+				app.libraryFocus !== null ||
+				app.librarySelection.length > 0),
+		run: (app, e) => {
+			e.preventDefault();
+			app.releaseComponent();
 		}
 	},
 	{

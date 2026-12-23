@@ -221,31 +221,75 @@ impl Editor {
         true
     }
 
-    pub fn move_component(&mut self, stem: &str, key: &str, dest_stem: &str) -> Option<String> {
-        if stem.eq_ignore_ascii_case(dest_stem) {
-            return None;
+    /// Move components into `section` of `dest_stem` (empty: outside every section), as one undo
+    /// step. Each item is a stem and a key. Returns where the moved ones are now.
+    pub fn move_components(
+        &mut self,
+        items: &[(String, String)],
+        dest_stem: &str,
+        section: &str,
+    ) -> Vec<(String, String)> {
+        let dest_ok = self.libs.library(dest_stem).is_some_and(|dest| {
+            dest.writable() && (section.is_empty() || dest.has_section(section))
+        });
+        if !dest_ok {
+            return Vec::new();
         }
-        let src_writable = self.libs.library(stem).is_some_and(|l| l.writable());
-        let dest_writable = self.libs.library(dest_stem).is_some_and(|l| l.writable());
-        if !src_writable || !dest_writable {
-            return None;
+        let movable: Vec<&(String, String)> = items
+            .iter()
+            .filter(|(stem, key)| {
+                self.libs.library(stem).is_some_and(|lib| {
+                    let elsewhere = !stem.eq_ignore_ascii_case(dest_stem);
+                    lib.writable()
+                        && lib
+                            .find(key)
+                            .is_some_and(|c| elsewhere || c.category != section)
+                })
+            })
+            .collect();
+        if movable.is_empty() {
+            return Vec::new();
         }
+        self.push_project_undo();
+        let moved = movable
+            .into_iter()
+            .filter_map(|(stem, key)| {
+                let key = if stem.eq_ignore_ascii_case(dest_stem) {
+                    let def = self.libs.library_mut(stem)?.find_mut(key)?;
+                    def.category = section.to_string();
+                    def.key.clone()
+                } else {
+                    self.move_to_library(stem, key, dest_stem, section)?
+                };
+                Some((dest_stem.to_string(), key))
+            })
+            .collect();
+        self.bump_libs_rev();
+        moved
+    }
+
+    fn move_to_library(
+        &mut self,
+        stem: &str,
+        key: &str,
+        dest_stem: &str,
+        section: &str,
+    ) -> Option<String> {
         let src_kind = self.libs.library(stem)?.kind;
         let dest_kind = self.libs.library(dest_stem)?.kind;
-        let def = self.libs.library(stem)?.find(key)?.clone();
-        self.push_project_undo();
+        let mut moved = self.libs.library(stem)?.find(key)?.clone();
         let dest_key = {
-            let dest = self.libs.library_mut(dest_stem)?;
-            if dest.find(&def.key).is_none() {
-                def.key.clone()
+            let dest = self.libs.library(dest_stem)?;
+            if dest.find(&moved.key).is_none() {
+                moved.key.clone()
             } else {
                 dest.next_key()
             }
         };
-        let mut moved = def;
         let old_full = component_full_name(stem, key);
         let new_full = component_full_name(dest_stem, &dest_key);
         moved.key = dest_key.clone();
+        moved.category = section.to_string();
         let keep_src = src_kind == LibraryKind::Project
             && dest_kind == LibraryKind::Local
             && (document_references_name(&self.doc, &old_full)
@@ -275,7 +319,6 @@ impl Editor {
                 embed_user_components_in_primitives(&mut body, &mut self.libs);
             }
         }
-        self.bump_libs_rev();
         Some(dest_key)
     }
 }

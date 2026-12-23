@@ -51,6 +51,28 @@ fn stem_key(s: &str) -> String {
         .collect()
 }
 
+/// `base`, or `base 2`, `base 3`… when it is taken.
+fn unique_name(base: &str, taken: impl Fn(&str) -> bool) -> String {
+    if !taken(base) {
+        return base.to_string();
+    }
+    let mut n = 2u32;
+    loop {
+        let name = format!("{base} {n}");
+        if !taken(&name) {
+            return name;
+        }
+        n += 1;
+    }
+}
+
+/// Section names are written as `{name}` lines.
+pub fn sanitize_section_name(raw: &str) -> String {
+    raw.replace(|c: char| matches!(c, '{' | '}') || c.is_control(), "")
+        .trim()
+        .to_string()
+}
+
 fn normalized_stems_eq(a: &str, b: &str) -> bool {
     let ka = stem_key(a);
     !ka.is_empty() && ka == stem_key(b)
@@ -101,6 +123,9 @@ pub struct Library {
     #[serde(default)]
     pub kind: LibraryKind,
     pub components: Vec<ComponentDef>,
+    /// Categories in file order, including those with no component yet.
+    #[serde(default)]
+    pub sections: Vec<String>,
     /// Extra MC prefixes (typically the original `.fcl` filename when it differs from the title).
     #[serde(default)]
     pub aliases: Vec<String>,
@@ -114,6 +139,7 @@ impl Default for Library {
             standard: false,
             kind: LibraryKind::Builtin,
             components: Vec::new(),
+            sections: Vec::new(),
             aliases: Vec::new(),
         }
     }
@@ -127,6 +153,7 @@ impl Library {
             standard: false,
             kind: LibraryKind::Project,
             components: Vec::new(),
+            sections: Vec::new(),
             aliases: Vec::new(),
         }
     }
@@ -138,6 +165,7 @@ impl Library {
             standard: false,
             kind: LibraryKind::Local,
             components: Vec::new(),
+            sections: Vec::new(),
             aliases: Vec::new(),
         }
     }
@@ -166,17 +194,36 @@ impl Library {
     }
 
     pub fn unique_display_name(&self, base: &str) -> String {
-        if !self.components.iter().any(|c| c.name == base) {
-            return base.to_string();
-        }
-        let mut n = 2u32;
-        loop {
-            let name = format!("{base} {n}");
-            if !self.components.iter().any(|c| c.name == name) {
-                return name;
+        unique_name(base, |name| self.components.iter().any(|c| c.name == name))
+    }
+
+    pub fn unique_section_name(&self, base: &str) -> String {
+        unique_name(base, |name| self.has_section(name))
+    }
+
+    /// Every section, empty ones included. Components outside all of them have no category.
+    pub fn section_names(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = self.sections.iter().map(String::as_str).collect();
+        for c in &self.components {
+            if !c.category.is_empty() && !out.contains(&c.category.as_str()) {
+                out.push(&c.category);
             }
-            n += 1;
         }
+        out
+    }
+
+    pub fn has_section(&self, name: &str) -> bool {
+        self.section_names().contains(&name)
+    }
+
+    /// Components of one section, or outside every section when `section` is empty.
+    pub fn components_in<'a>(
+        &'a self,
+        section: &'a str,
+    ) -> impl Iterator<Item = &'a ComponentDef> + 'a {
+        self.components
+            .iter()
+            .filter(move |c| c.category == section)
     }
 
     pub fn find(&self, key: &str) -> Option<&ComponentDef> {
@@ -344,17 +391,7 @@ impl LibrarySet {
     }
 
     pub fn unique_library_title(&self, base: &str) -> String {
-        if !self.libraries.iter().any(|l| l.name == base) {
-            return base.to_string();
-        }
-        let mut n = 2u32;
-        loop {
-            let name = format!("{base} {n}");
-            if !self.libraries.iter().any(|l| l.name == name) {
-                return name;
-            }
-            n += 1;
-        }
+        unique_name(base, |name| self.libraries.iter().any(|l| l.name == name))
     }
 
     pub fn unique_stem(&self, desired: &str) -> String {
@@ -557,33 +594,34 @@ impl LibrarySet {
         self.libraries
             .iter()
             .map(|lib| {
-                let mut cats: Vec<(String, Vec<LibComponentItem>)> = Vec::new();
-                for m in &lib.components {
-                    let cat = if m.category.is_empty() {
-                        lib.name.clone()
-                    } else {
-                        m.category.clone()
-                    };
-                    let item = LibComponentItem {
-                        key: m.key.clone(),
-                        name: m.name.clone(),
-                    };
-                    if let Some((_, items)) = cats.iter_mut().find(|(c, _)| c == &cat) {
-                        items.push(item);
-                    } else {
-                        cats.push((cat, vec![item]));
-                    }
+                let category = |name: &str, section: &str| LibCategory {
+                    name: name.to_string(),
+                    components: lib
+                        .components_in(section)
+                        .map(|c| LibComponentItem {
+                            key: c.key.clone(),
+                            name: c.name.clone(),
+                        })
+                        .collect(),
+                };
+                // Any name can be a section of the project, so its loose components have none.
+                let loose_name = match lib.kind {
+                    LibraryKind::Project => "",
+                    _ => lib.name.as_str(),
+                };
+                let loose = category(loose_name, "");
+                let mut categories = Vec::new();
+                if !loose.components.is_empty() {
+                    categories.push(loose);
                 }
+                categories.extend(lib.section_names().into_iter().map(|s| category(s, s)));
                 LibTreeNode {
                     stem: lib.file_stem.clone(),
                     title: lib.name.clone(),
                     standard: lib.standard,
                     kind: lib.kind,
                     writable: lib.writable(),
-                    categories: cats
-                        .into_iter()
-                        .map(|(name, components)| LibCategory { name, components })
-                        .collect(),
+                    categories,
                 }
             })
             .collect()

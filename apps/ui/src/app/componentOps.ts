@@ -1,12 +1,101 @@
 import { componentFullName } from '../lib/libraryDrag';
-import { categoryForComponent, libraryCatKey } from '../library/libraryList';
+import { categoryForComponent, libraryCatKey, visibleLibraryItems } from '../library/libraryList';
 import type { AppSession } from './appSession.svelte';
+import type { LibraryRef } from './engineTypes';
 
+const sameItem = (a: LibraryRef, b: LibraryRef) => a.stem === b.stem && a.key === b.key;
+
+/** Take a library component: its ghost follows the pointer on the sheet until it is placed. */
 export function pickComponent(s: AppSession, stem: string, key: string) {
 	const name = componentFullName(stem, key);
 	s.engine?.mutate((app) => {
 		app.set_pending_component(name);
 	});
+	s.libraryFocus = { stem, key };
+	s.ui.librarySelection = [];
+}
+
+export function isLibraryItemSelected(s: AppSession, stem: string, key: string): boolean {
+	if (s.librarySelection.length > 0) {
+		return s.librarySelection.some((c) => sameItem(c, { stem, key }));
+	}
+	return (
+		s.status.pending_component === componentFullName(stem, key) ||
+		(s.libraryFocus?.stem === stem && s.libraryFocus?.key === key)
+	);
+}
+
+const IS_MAC = /Mac/.test(navigator.platform);
+
+/** Pointer down on a library item: select it, and get ready to drag it. */
+export function pressLibraryItem(s: AppSession, item: LibraryRef, e: PointerEvent) {
+	// Ctrl+click is a right click on a Mac: the context menu event follows.
+	if (IS_MAC && e.ctrlKey) return;
+	if (isWritable(s, item.stem)) {
+		if (e.shiftKey) return selectLibraryRange(s, item);
+		if (e.metaKey || e.ctrlKey) return toggleLibraryItem(s, item);
+	}
+	const pick = () => pickComponent(s, item.stem, item.key);
+	if (s.librarySelection.some((c) => sameItem(c, item))) {
+		// It may be the start of a drag of the whole selection.
+		s.armLibraryDrag(s.librarySelection, e, pick);
+		return;
+	}
+	pick();
+	s.armLibraryDrag([item], e);
+}
+
+function isWritable(s: AppSession, stem: string): boolean {
+	return s.libs.some((l) => l.stem === stem && l.writable);
+}
+
+function toggleLibraryItem(s: AppSession, item: LibraryRef) {
+	const focus = s.libraryFocus;
+	const single = focus && isWritable(s, focus.stem) ? [focus] : [];
+	const current = s.librarySelection.length > 0 ? s.librarySelection : single;
+	const rest = current.filter((c) => !sameItem(c, item));
+	selectLibraryItems(s, rest.length < current.length ? rest : [...current, item], item);
+}
+
+function selectLibraryRange(s: AppSession, to: LibraryRef) {
+	const from = s.libraryFocus ?? to;
+	const shown = visibleLibraryItems().filter((c) => isWritable(s, c.stem));
+	const a = shown.findIndex((c) => sameItem(c, from));
+	const b = shown.findIndex((c) => sameItem(c, to));
+	const range = a < 0 || b < 0 ? [to] : shown.slice(Math.min(a, b), Math.max(a, b) + 1);
+	selectLibraryItems(s, range, from);
+}
+
+/** One component is picked as with a click. More are only selected: nothing goes on the sheet. */
+function selectLibraryItems(s: AppSession, items: LibraryRef[], focus: LibraryRef) {
+	if (items.length === 1) {
+		pickComponent(s, items[0].stem, items[0].key);
+		return;
+	}
+	s.tool('select');
+	if (items.length === 0) return;
+	s.ui.librarySelection = items;
+	s.libraryFocus = focus;
+}
+
+/** Name of the section or category a component is in, or null when it does not exist. */
+export function sectionOf(s: AppSession, item: LibraryRef): string | null {
+	return categoryForComponent(s.libs, item.stem, item.key);
+}
+
+/** Only the project library shows its sections: moving within another one changes nothing. */
+export function canMoveComponents(
+	s: AppSession,
+	items: LibraryRef[],
+	destStem: string,
+	section: string
+): boolean {
+	return (
+		items.every((c) => isWritable(s, c.stem)) &&
+		items.some(
+			(c) => c.stem !== destStem || (destStem === 'project' && sectionOf(s, c) !== section)
+		)
+	);
 }
 
 export function revealLibraryItem(s: AppSession, stem: string, key: string) {
@@ -125,13 +214,59 @@ export function renameComponentKey(s: AppSession, stem: string, key: string, new
 	if (ok) s.libraryFocus = { stem, key: newKey.trim() };
 }
 
-export function moveComponent(s: AppSession, stem: string, key: string, destStem: string) {
-	let destKey = key;
+export function moveComponents(
+	s: AppSession,
+	items: LibraryRef[],
+	destStem: string,
+	section: string
+) {
+	if (!canMoveComponents(s, items, destStem, section)) return;
+	let moved: LibraryRef[] = [];
 	s.engine?.mutate((app) => {
-		const moved = app.move_component(stem, key, destStem);
-		if (moved) destKey = moved;
+		moved = JSON.parse(app.move_components(JSON.stringify(items), destStem, section));
 	});
-	revealLibraryItem(s, destStem, destKey);
+	if (moved.length === 0) return;
+	s.tool('select');
+	const changedLibrary = items.some((c) => c.stem !== destStem);
+	if (changedLibrary) revealLibraryItem(s, moved[0].stem, moved[0].key);
+	else s.libraryFocus = moved[0];
+	s.ui.librarySelection = moved;
+}
+
+export function createSection(s: AppSession) {
+	s.ui.ctxMenu = null;
+	let name = '';
+	s.engine?.mutate((app) => {
+		name = app.create_section(s.t.newSection);
+	});
+	if (!name) return;
+	expandLibGroup(s, 'project');
+	s.expandedLibCats = { ...s.expandedLibCats, [libraryCatKey('project', name)]: true };
+	beginRenameSection(s, name);
+}
+
+export function beginRenameSection(s: AppSession, name: string) {
+	s.ui.ctxMenu = null;
+	s.ui.editingSection = name;
+}
+
+export function renameSection(s: AppSession, name: string, newName: string) {
+	s.ui.editingSection = null;
+	const next = newName.trim();
+	let ok = false;
+	s.engine?.mutate((app) => {
+		ok = app.rename_section(name, next);
+	});
+	if (!ok) return;
+	const open = s.expandedLibCats[libraryCatKey('project', name)] ?? false;
+	s.expandedLibCats = { ...s.expandedLibCats, [libraryCatKey('project', next)]: open };
+}
+
+export function deleteSection(s: AppSession, name: string) {
+	s.ui.ctxMenu = null;
+	s.engine?.mutate((app) => {
+		app.delete_section(name);
+	});
 }
 
 export function requestDeleteComponent(s: AppSession, stem: string, key: string) {

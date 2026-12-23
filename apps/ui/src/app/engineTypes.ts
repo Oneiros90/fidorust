@@ -100,12 +100,16 @@ export type LibraryComponent = {
 	name: string;
 };
 
+/** A component definition: the library it is in, and its key there. */
+export type LibraryRef = { stem: string; key: string };
+
 export type LibraryEntry = {
 	stem: string;
 	title: string;
 	standard: boolean;
 	kind: LibraryKind;
 	writable: boolean;
+	/** In the project library these are its sections, and components outside them have no name. */
 	categories: { name: string; components: LibraryComponent[] }[];
 };
 

@@ -371,7 +371,6 @@ fn pending_macro_ghost_appears_at_hover() {
     let mut ed = Editor::new(builtin_libraries());
     ed.set_tool(Tool::Component);
     ed.set_pending_component(Some("080".into()));
-    ed.set_pending_follow(true);
     ed.set_hover(Some(fidorust_core::Point::new(40, 40)));
     let scene = tessellate_editor(&ed);
     assert!(
@@ -381,16 +380,18 @@ fn pending_macro_ghost_appears_at_hover() {
 }
 
 #[test]
-fn pending_component_without_follow_has_no_ghost() {
+fn pending_component_has_no_ghost_off_the_sheet_or_with_another_tool() {
     let mut ed = Editor::new(builtin_libraries());
+    let empty = |ed: &Editor| {
+        let scene = tessellate_editor(ed);
+        scene.lines.is_empty() && scene.circles.is_empty() && scene.fills.is_empty()
+    };
     ed.set_tool(Tool::Component);
     ed.set_pending_component(Some("080".into()));
+    assert!(empty(&ed), "the pointer is not on the sheet");
     ed.set_hover(Some(fidorust_core::Point::new(40, 40)));
-    let scene = tessellate_editor(&ed);
-    assert!(
-        scene.lines.is_empty() && scene.circles.is_empty() && scene.fills.is_empty(),
-        "selected-but-not-dragged component must not follow the cursor"
-    );
+    ed.set_tool(Tool::Select);
+    assert!(empty(&ed), "the select tool places nothing");
 }
 
 #[test]

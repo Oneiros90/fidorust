@@ -2,6 +2,7 @@
 
 mod crud;
 mod libs;
+mod sections;
 
 use super::{history::HistoryOp, Drag, Editor, PaneState, Tool};
 use crate::geom::{Point, Transform};
@@ -218,7 +219,7 @@ impl Editor {
             self.cancel_draft();
             return true;
         }
-        if self.tool == Tool::Component && self.pending_follow && self.pending_component.is_some() {
+        if self.placing_component() {
             self.pending_rotations = (self.pending_rotations + 1) % 4;
             true
         } else {
@@ -243,7 +244,7 @@ impl Editor {
     }
 
     pub fn pending_component_preview(&self) -> Vec<Primitive> {
-        if self.tool != Tool::Component || !self.pending_follow {
+        if !self.placing_component() {
             return Vec::new();
         }
         let Some(name) = self.pending_component.as_deref() else {
@@ -311,11 +312,11 @@ impl Editor {
     pub fn set_pending_component(&mut self, name: Option<String>) {
         self.pending_component = name;
         self.pending_rotations = 0;
-        self.pending_follow = false;
     }
 
-    pub fn set_pending_follow(&mut self, on: bool) {
-        self.pending_follow = on && self.pending_component.is_some();
+    /// A library component follows the pointer until it is placed.
+    pub(super) fn placing_component(&self) -> bool {
+        self.tool == Tool::Component && self.pending_component.is_some()
     }
 
     pub fn edit_selected_component(&mut self) -> bool {
@@ -487,6 +488,11 @@ impl Editor {
 
     pub(super) fn bump_libs_rev(&mut self) {
         self.libs_rev = self.libs_rev.wrapping_add(1);
+        let pending = self.pending_component.as_deref();
+        if pending.is_some_and(|name| self.libs.lookup(name).is_none()) {
+            // The component to place is gone from the libraries.
+            self.set_tool(Tool::Select);
+        }
     }
 }
 

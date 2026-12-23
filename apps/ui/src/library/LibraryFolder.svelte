@@ -1,29 +1,40 @@
 <script lang="ts">
 	import { getAppSession } from '../app/appContext';
-	import type { LibraryEntry } from '../app/engineTypes';
-	import { componentFullName } from '../lib/libraryDrag';
+	import type { LibraryComponent } from '../app/engineTypes';
 	import { flattenLibrary, libraryCatKey, sortComponents } from './libraryList';
 	import { focusAndSelectDeferred } from '../lib/focus';
 	import LibraryItem from './LibraryItem.svelte';
 
 	const app = getAppSession();
 	const project = $derived(app.libs.find((l) => l.kind === 'project') ?? null);
+	const sections = $derived(project?.categories.filter((c) => c.name) ?? []);
+	const loose = $derived(project?.categories.find((c) => !c.name)?.components ?? []);
 	const user = $derived(app.libs.filter((l) => l.kind === 'local'));
 	const builtin = $derived(app.libs.filter((l) => l.kind === 'builtin'));
 	let skipRenameCommit = false;
 
-	function commitRename(stem: string, name: string) {
+	function endRename() {
+		app.editingLibraryTitle = null;
+		app.ui.editingSection = null;
+	}
+
+	function commitRename(name: string, rename: (name: string) => void) {
 		if (skipRenameCommit) {
 			skipRenameCommit = false;
-			app.editingLibraryTitle = null;
+			endRename();
 			return;
 		}
-		app.renameLibrary(stem, name);
+		rename(name);
 	}
 
 	function cancelRename() {
 		skipRenameCommit = true;
-		app.editingLibraryTitle = null;
+		endRename();
+	}
+
+	function isDropTarget(stem: string, section: string) {
+		const target = app.ui.libraryDropTarget;
+		return target?.stem === stem && target.section === section;
 	}
 
 	function onFolderContextMenu(e: MouseEvent, stem: string) {
@@ -41,13 +52,6 @@
 		e.stopPropagation();
 	}
 
-	function itemSelected(stem: string, key: string) {
-		return (
-			app.status.pending_component === componentFullName(stem, key) ||
-			(app.libraryFocus?.stem === stem && app.libraryFocus?.key === key)
-		);
-	}
-
 	function setGroupOpen(id: 'project' | 'user' | 'builtin', e: Event) {
 		app.expandedLibGroups = {
 			...app.expandedLibGroups,
@@ -56,20 +60,54 @@
 	}
 </script>
 
-{#snippet writableItems(lib: LibraryEntry)}
-	{#each flattenLibrary(lib) as item (`${lib.stem}:${item.key}`)}
+{#snippet items(stem: string, writable: boolean, components: LibraryComponent[])}
+	{#each components as item (`${stem}:${item.key}`)}
 		<LibraryItem
 			engine={app.engine}
-			stem={lib.stem}
+			{stem}
 			componentKey={item.key}
 			label={item.name}
-			writable={lib.writable}
-			selected={itemSelected(lib.stem, item.key)}
+			{writable}
 			theme={app.theme}
-			onPick={app.pickComponent}
-			onArmDrag={app.armLibraryDrag}
 		/>
 	{/each}
+{/snippet}
+
+{#snippet folderTitle(title: string, editing: boolean, rename: (name: string) => void)}
+	{#if editing}
+		<input
+			class="rename"
+			value={title}
+			{@attach focusAndSelectDeferred}
+			onmousedown={stopBubble}
+			onclick={stopBubble}
+			onblur={(e) => commitRename(e.currentTarget.value, rename)}
+			onkeydown={(e) => {
+				if (e.key === 'Enter') {
+					e.preventDefault();
+					e.currentTarget.blur();
+				} else if (e.key === 'Escape') {
+					e.preventDefault();
+					cancelRename();
+				}
+			}}
+		/>
+	{:else}
+		<span class="title">{title}</span>
+	{/if}
+{/snippet}
+
+{#snippet plusIcon()}
+	<svg viewBox="0 0 16 16" aria-hidden="true">
+		<path
+			d="M8 3v10M3 8h10"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="1.5"
+			stroke-linecap="round"
+			stroke-linejoin="round"
+		/>
+	</svg>
 {/snippet}
 
 {#snippet exportBtn(stem: string, inSummary: boolean)}
@@ -97,16 +135,16 @@
 	</button>
 {/snippet}
 
-{#snippet deleteBtn(stem: string, inSummary: boolean)}
+{#snippet deleteBtn(label: string, onDelete: () => void)}
 	<button
 		type="button"
 		class="icon danger"
-		title={app.t.deleteLibrary}
-		aria-label={app.t.deleteLibrary}
-		onmousedown={inSummary ? stopToggle : undefined}
+		title={label}
+		aria-label={label}
+		onmousedown={stopToggle}
 		onclick={(e) => {
-			if (inSummary) stopToggle(e);
-			app.requestDeleteLibrary(stem);
+			stopToggle(e);
+			onDelete();
 		}}
 	>
 		<svg viewBox="0 0 16 16" aria-hidden="true">
@@ -124,7 +162,8 @@
 
 <div class="folders">
 	<details
-		class="group"
+		class={['group', { drop: isDropTarget('project', '') }]}
+		data-drop-stem="project"
 		open={app.expandedLibGroups.project}
 		ontoggle={(e) => setGroupOpen('project', e)}
 	>
@@ -135,14 +174,62 @@
 		>
 			<h2 class="group-title">{app.t.projectLibrary}</h2>
 			<span class="group-actions">
+				<button
+					type="button"
+					class="icon"
+					title={app.t.createSection}
+					aria-label={app.t.createSection}
+					onmousedown={stopToggle}
+					onclick={(e) => {
+						stopToggle(e);
+						app.createSection();
+					}}
+				>
+					{@render plusIcon()}
+				</button>
 				{@render exportBtn('project', true)}
-				{@render deleteBtn('project', true)}
+				{@render deleteBtn(app.t.deleteLibrary, () => app.requestDeleteLibrary('project'))}
 			</span>
 		</summary>
 		<div class="group-body">
-			{#if project}
-				{@render writableItems(project)}
-			{/if}
+			{#each sections as section (section.name)}
+				{@const catKey = libraryCatKey('project', section.name)}
+				<details
+					class={['node', { drop: isDropTarget('project', section.name) }]}
+					data-drop-stem="project"
+					data-drop-section={section.name}
+					open={app.expandedLibCats[catKey] ?? false}
+					ontoggle={(e) => {
+						app.expandedLibCats = {
+							...app.expandedLibCats,
+							[catKey]: (e.currentTarget as HTMLDetailsElement).open
+						};
+					}}
+				>
+					<summary
+						class="node-label folder"
+						oncontextmenu={(e) => {
+							e.preventDefault();
+							e.stopPropagation();
+							app.openSectionContextMenu(e.clientX, e.clientY, section.name);
+						}}
+					>
+						{@render folderTitle(section.name, app.ui.editingSection === section.name, (name) =>
+							app.renameSection(section.name, name)
+						)}
+						<span class="lib-actions">
+							{@render deleteBtn(app.t.deleteSectionHint, () => app.deleteSection(section.name))}
+						</span>
+					</summary>
+					<div class="kids">
+						{@render items('project', true, sortComponents(section.components))}
+						{#if section.components.length === 0}
+							<p class="empty">{app.t.emptySection}</p>
+						{/if}
+					</div>
+				</details>
+			{/each}
+			{@render items('project', true, sortComponents(loose))}
 		</div>
 	</details>
 	<details
@@ -164,16 +251,7 @@
 						app.createUserLibrary();
 					}}
 				>
-					<svg viewBox="0 0 16 16" aria-hidden="true">
-						<path
-							d="M8 3v10M3 8h10"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="1.5"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-						/>
-					</svg>
+					{@render plusIcon()}
 				</button>
 				<button
 					type="button"
@@ -202,7 +280,8 @@
 		<div class="group-body">
 			{#each user as lib (lib.stem)}
 				<details
-					class="node"
+					class={['node', { drop: isDropTarget(lib.stem, '') }]}
+					data-drop-stem={lib.stem}
 					open={app.expandedUserLibs[lib.stem] ?? false}
 					ontoggle={(e) => {
 						app.expandedUserLibs = {
@@ -215,34 +294,16 @@
 						class="node-label folder"
 						oncontextmenu={(e) => onFolderContextMenu(e, lib.stem)}
 					>
-						{#if app.editingLibraryTitle === lib.stem}
-							<input
-								class="rename"
-								value={lib.title}
-								{@attach focusAndSelectDeferred}
-								onmousedown={stopBubble}
-								onclick={stopBubble}
-								onblur={(e) => commitRename(lib.stem, e.currentTarget.value)}
-								onkeydown={(e) => {
-									if (e.key === 'Enter') {
-										e.preventDefault();
-										e.currentTarget.blur();
-									} else if (e.key === 'Escape') {
-										e.preventDefault();
-										cancelRename();
-									}
-								}}
-							/>
-						{:else}
-							<span class="title">{lib.title}</span>
-						{/if}
+						{@render folderTitle(lib.title, app.editingLibraryTitle === lib.stem, (name) =>
+							app.renameLibrary(lib.stem, name)
+						)}
 						<span class="lib-actions">
 							{@render exportBtn(lib.stem, true)}
-							{@render deleteBtn(lib.stem, true)}
+							{@render deleteBtn(app.t.deleteLibrary, () => app.requestDeleteLibrary(lib.stem))}
 						</span>
 					</summary>
 					<div class="kids">
-						{@render writableItems(lib)}
+						{@render items(lib.stem, true, flattenLibrary(lib))}
 					</div>
 				</details>
 			{/each}
@@ -284,19 +345,7 @@
 							>
 								<summary class="node-label">{cat.name}</summary>
 								<div class="kids">
-									{#each sortComponents(cat.components) as item (`${lib.stem}:${item.key}`)}
-										<LibraryItem
-											engine={app.engine}
-											stem={lib.stem}
-											componentKey={item.key}
-											label={item.name}
-											writable={false}
-											selected={itemSelected(lib.stem, item.key)}
-											theme={app.theme}
-											onPick={app.pickComponent}
-											onArmDrag={app.armLibraryDrag}
-										/>
-									{/each}
+									{@render items(lib.stem, false, sortComponents(cat.components))}
 								</div>
 							</details>
 						{/each}
@@ -376,6 +425,11 @@
 	}
 	.node {
 		margin: 0;
+	}
+	.drop {
+		border-radius: 4px;
+		outline: 1px dashed var(--accent);
+		background: color-mix(in srgb, var(--accent) 12%, transparent);
 	}
 	.node-label {
 		display: flex;
@@ -476,5 +530,10 @@
 		padding-inline-start: 14px;
 		margin-inline-start: 7px;
 		border-inline-start: 1px solid var(--border);
+	}
+	.empty {
+		margin: 4px 6px;
+		font-size: 12px;
+		color: var(--fg-muted);
 	}
 </style>

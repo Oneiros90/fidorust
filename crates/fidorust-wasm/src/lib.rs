@@ -196,7 +196,7 @@ impl App {
     }
 
     fn use_pointer_pane(&mut self, pane: u32) -> usize {
-        if !self.editor.scene_follows_pointer() {
+        if !self.editor.gesture_in_progress() {
             self.editor.set_active_pane(pane as usize);
         }
         self.editor.active_pane()
@@ -204,7 +204,7 @@ impl App {
 
     #[wasm_bindgen]
     pub fn hover_pane(&mut self, pane: u32) {
-        if !self.editor.scene_follows_pointer() {
+        if !self.editor.gesture_in_progress() {
             self.editor.set_active_pane(pane as usize);
         }
     }
@@ -821,11 +821,6 @@ impl App {
     }
 
     #[wasm_bindgen]
-    pub fn set_pending_follow(&mut self, on: bool) {
-        crate::components::set_pending_follow(self, on);
-    }
-
-    #[wasm_bindgen]
     pub fn place_component_at(&mut self, name: &str, sx: f32, sy: f32) {
         crate::components::place_component_at(self, name, sx, sy);
     }
@@ -915,9 +910,28 @@ impl App {
         crate::components::delete_component(self, stem, key)
     }
 
+    /// Move components, given as `[{ stem, key }]`, into a section of a library (empty: outside
+    /// every section). Returns where the moved ones are now, in the same form.
     #[wasm_bindgen]
-    pub fn move_component(&mut self, stem: &str, key: &str, dest_stem: &str) -> String {
-        crate::components::move_component(self, stem, key, dest_stem)
+    pub fn move_components(&mut self, items_json: &str, dest_stem: &str, section: &str) -> String {
+        crate::components::move_components(self, items_json, dest_stem, section)
+    }
+
+    /// Add a section to the project library. Returns its name, empty when it cannot be added.
+    #[wasm_bindgen]
+    pub fn create_section(&mut self, name: &str) -> String {
+        self.editor.create_section(name).unwrap_or_default()
+    }
+
+    #[wasm_bindgen]
+    pub fn rename_section(&mut self, name: &str, new_name: &str) -> bool {
+        self.editor.rename_section(name, new_name)
+    }
+
+    /// Remove a section; its components stay in the project library.
+    #[wasm_bindgen]
+    pub fn delete_section(&mut self, name: &str) -> bool {
+        self.editor.delete_section(name)
     }
 
     #[wasm_bindgen]

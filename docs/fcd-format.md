@@ -111,6 +111,18 @@ MC 20 20 0 0 project.C01
 LI 100 100 120 100
 ```
 
+Components can be grouped in **sections**, with the `{Category}` lines of `.fcl` files. A component belongs to the last `{…}` line above it, so the ones outside every section come first. A section with no component is kept:
+
+```text
+[FIDOLIB project]
+[C01 Loose component]
+LI 100 100 120 100
+{Power supply}
+[C02 Regulator]
+LI 100 100 120 100
+{Empty section}
+```
+
 The drawing parser **stops** at a following `[FIDOLIB` / `[FIDOCAD` header, so the library primitives are not ingested into the sheet. The `[FIDOLIB project]` block is written so FidoRust keeps the definitions; older tools skip the unknown header.
 
 User libraries are a catalog on this device. Placing a user-library component copies its definition (and nested user-library children) into the project library; the drawing stores `MC project.KEY`. Built-in components stay as live `MC` references. Opening an older file that still names `stem.key` resolves it from the loaded user libraries; saving copies those definitions into the project block.

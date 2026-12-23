@@ -104,6 +104,15 @@ fn collect_groups(groups: &[&[Primitive]], libs: &LibrarySet) -> Vec<UsedUserDef
     used
 }
 
+/// Sections belong to one library: the copy starts outside those of the project.
+fn project_copy(def: &ComponentDef, key: &str) -> ComponentDef {
+    ComponentDef {
+        key: key.to_string(),
+        category: String::new(),
+        ..def.clone()
+    }
+}
+
 fn install_folded_copies(libs: &mut LibrarySet, used: Vec<UsedUserDef>) -> HashMap<String, String> {
     let mut map = HashMap::new();
     for item in used {
@@ -118,15 +127,11 @@ fn install_folded_copies(libs: &mut LibrarySet, used: Vec<UsedUserDef>) -> HashM
                 existing.key.clone()
             } else if project.find(&item.def.key).is_none() {
                 let key = item.def.key.clone();
-                let mut moved = item.def.clone();
-                moved.key = key.clone();
-                project.components.push(moved);
+                project.components.push(project_copy(&item.def, &key));
                 key
             } else {
                 let key = project.next_key();
-                let mut moved = item.def.clone();
-                moved.key = key.clone();
-                project.components.push(moved);
+                project.components.push(project_copy(&item.def, &key));
                 key
             }
         };

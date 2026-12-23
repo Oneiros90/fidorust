@@ -689,7 +689,6 @@ fn right_click_rotates_pending_component() {
     let mut ed = Editor::new(builtin_libraries());
     ed.set_tool(Tool::Component);
     ed.set_pending_component(Some("080".into()));
-    ed.set_pending_follow(true);
     assert!(ed.right_click(Point::new(20, 20)));
     assert_eq!(ed.pending_rotations(), 1);
     assert!(ed.right_click(Point::new(20, 20)));
@@ -697,16 +696,7 @@ fn right_click_rotates_pending_component() {
 }
 
 #[test]
-fn right_click_on_selected_component_does_not_rotate() {
-    let mut ed = Editor::new(builtin_libraries());
-    ed.set_tool(Tool::Component);
-    ed.set_pending_component(Some("080".into()));
-    assert!(!ed.right_click(Point::new(20, 20)));
-    assert_eq!(ed.pending_rotations(), 0);
-}
-
-#[test]
-fn click_places_pending_component_without_follow() {
+fn click_places_pending_component_and_keeps_it() {
     let mut ed = Editor::new(builtin_libraries());
     ed.set_tool(Tool::Component);
     ed.set_pending_component(Some("080".into()));

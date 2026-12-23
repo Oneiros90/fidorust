@@ -76,6 +76,7 @@
 		label={app.status.selected_library_name
 			? app.t.editComponent.replace('{name}', app.status.selected_library_name)
 			: app.t.editComponentNone}
+		shortcut="Ctrl+Shift+M"
 		disabled={!app.status.can_edit_component || editing}
 		onclick={app.editSelectedComponent}
 	/>

@@ -8,7 +8,7 @@ import { parsePropForm, type PropPatch } from '../lib/propForm';
 import { parseEdit } from '../lib/textEdit';
 import { registerSystemMonospace } from '../lib/systemFonts';
 import { defaultStatus } from './engineTypes';
-import type { ComponentCursor } from './engineTypes';
+import type { ComponentCursor, LibraryRef } from './engineTypes';
 import type { LibGhost, Theme } from './types';
 import { Engine } from './engine.svelte';
 import { ProSession } from './pro.svelte';
@@ -91,6 +91,12 @@ export class AppSession {
 		void this.savedSnapshot;
 		const name = this.fileHandleName || 'untitled.fcd';
 		return files.isDirty(this) ? `*${name}` : name;
+	});
+
+	/** Library components selected together: at least two, or none. */
+	librarySelection = $derived.by(() => {
+		const alive = this.ui.librarySelection.filter((c) => comps.sectionOf(this, c) !== null);
+		return alive.length > 1 ? alive : [];
 	});
 
 	get locale() {
@@ -240,6 +246,8 @@ export class AppSession {
 	};
 
 	openLibraryItemContextMenu = (x: number, y: number, stem: string, key: string) => {
+		// The menu acts on the whole selection, or on this component without picking it up.
+		if (!this.librarySelection.some((c) => c.stem === stem && c.key === key)) this.tool('select');
 		this.ui.menu = null;
 		this.ui.editingLayerName = null;
 		this.ui.editingLibraryField = null;
@@ -254,6 +262,14 @@ export class AppSession {
 		this.ui.editingLibraryField = null;
 		this.ui.editingLibraryTitle = null;
 		this.ui.ctxMenu = { kind: 'library', x, y, stem };
+	};
+
+	openSectionContextMenu = (x: number, y: number, name: string) => {
+		this.ui.menu = null;
+		this.ui.editingLayerName = null;
+		this.ui.editingLibraryField = null;
+		this.ui.editingLibraryTitle = null;
+		this.ui.ctxMenu = { kind: 'section', x, y, name };
 	};
 
 	libraryTitle = (stem: string) => {
@@ -417,11 +433,21 @@ export class AppSession {
 	onDragOver = files.onDragOver;
 	onDropFile = (e: DragEvent) => files.onDropFile(this, e);
 
+	/** Back to the selection tool: no library component is in hand, selected or focused. */
+	releaseComponent = () => {
+		this.tool('select');
+		// A focused item would still look selected and take Delete.
+		(document.activeElement as HTMLElement | null)?.blur();
+	};
+
 	tool = (id: string) => {
 		this.engine?.query((app) => {
 			app.set_tool(id);
 		});
-		if (id !== 'component') this.libraryFocus = null;
+		if (id !== 'component') {
+			this.libraryFocus = null;
+			this.ui.librarySelection = [];
+		}
 		if (id === 'text') {
 			const txt = prompt(this.t.textPrompt, 'TEXT');
 			if (txt)
@@ -545,6 +571,11 @@ export class AppSession {
 
 	pickComponent = (stem: string, key: string) => comps.pickComponent(this, stem, key);
 
+	pressLibraryItem = (item: LibraryRef, e: PointerEvent) => comps.pressLibraryItem(this, item, e);
+
+	isLibraryItemSelected = (stem: string, key: string) =>
+		comps.isLibraryItemSelected(this, stem, key);
+
 	revealLibraryItem = (stem: string, key: string) => comps.revealLibraryItem(this, stem, key);
 
 	selectSelectedLibraryComponent = () => comps.selectSelectedLibraryComponent(this);
@@ -571,8 +602,19 @@ export class AppSession {
 	renameComponentKey = (stem: string, key: string, newKey: string) =>
 		comps.renameComponentKey(this, stem, key, newKey);
 
-	moveComponent = (stem: string, key: string, destStem: string) =>
-		comps.moveComponent(this, stem, key, destStem);
+	canMoveComponents = (items: LibraryRef[], destStem: string, section: string) =>
+		comps.canMoveComponents(this, items, destStem, section);
+
+	moveComponents = (items: LibraryRef[], destStem: string, section: string) =>
+		comps.moveComponents(this, items, destStem, section);
+
+	createSection = () => comps.createSection(this);
+
+	beginRenameSection = (name: string) => comps.beginRenameSection(this, name);
+
+	renameSection = (name: string, newName: string) => comps.renameSection(this, name, newName);
+
+	deleteSection = (name: string) => comps.deleteSection(this, name);
 
 	requestDeleteComponent = (stem: string, key: string) =>
 		comps.requestDeleteComponent(this, stem, key);
@@ -595,7 +637,8 @@ export class AppSession {
 	cancelDeleteLibrary = () => comps.cancelDeleteLibrary(this);
 
 	getCursor = (name: string) => getCursor(this, name);
-	armLibraryDrag = (name: string, e: PointerEvent) => this.#libraryDrag.arm(name, e);
+	armLibraryDrag = (items: LibraryRef[], e: PointerEvent, onClick?: () => void) =>
+		this.#libraryDrag.arm(items, e, onClick);
 
 	setGrid = (x: number, y: number) => {
 		this.engine?.mutate((app) => {
