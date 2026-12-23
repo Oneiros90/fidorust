@@ -2,80 +2,84 @@
 
 use std::borrow::Cow;
 
-use super::{ComponentDef, LibrarySet};
-use crate::consts::COMPONENT_MAX_DEPTH;
+use super::{ComponentDef, LibrarySet, Nesting};
 use crate::geom::{Aabb, Transform};
 use crate::labels::{compact_label_ids, LabelIds};
 use crate::primitive::{ComponentRef, Primitive};
 
 /// Artwork of a component placed by `xf`.
 pub fn expand_component(def: &ComponentDef, xf: Transform, libs: &LibrarySet) -> Vec<Primitive> {
-    let mut out = Vec::new();
-    push_definition(def, xf, libs, 0, &mut LabelIds::default(), &mut out);
-    out
+    let mut expansion = Expansion::new(libs, LabelIds::default());
+    expansion.add_definition(def, xf);
+    expansion.parts
 }
 
 /// `p`, or the artwork of the component it is an instance of.
 pub fn artwork<'a>(p: &'a Primitive, libs: &LibrarySet) -> Cow<'a, [Primitive]> {
-    let mut out = Vec::new();
-    match p {
-        Primitive::Component(c)
-            if push_instance(c, libs, 0, &mut LabelIds::default(), &mut out) =>
-        {
-            Cow::Owned(out)
+    if let Primitive::Component(c) = p {
+        let mut expansion = Expansion::new(libs, LabelIds::default());
+        if expansion.add_instance(c) {
+            return Cow::Owned(expansion.parts);
         }
-        _ => Cow::Borrowed(std::slice::from_ref(p)),
     }
+    Cow::Borrowed(std::slice::from_ref(p))
 }
 
 pub fn expand_primitive(p: &Primitive, libs: &LibrarySet) -> Vec<Primitive> {
     artwork(p, libs).into_owned()
 }
 
-/// Returns `false`, with nothing done, when `c` is not in the libraries.
-fn push_instance(
-    c: &ComponentRef,
-    libs: &LibrarySet,
-    depth: u8,
-    ids: &mut LabelIds,
-    out: &mut Vec<Primitive>,
-) -> bool {
-    let Some((_, def)) = libs.lookup(&c.name) else {
-        return false;
-    };
-    let start = out.len();
-    push_definition(def, c.transform(), libs, depth, ids, out);
-    if !c.use_component_layers {
-        for p in &mut out[start..] {
-            p.set_layer(c.layer);
-        }
-    }
-    true
+/// Collects the artwork of components, with those inside them.
+struct Expansion<'a> {
+    libs: &'a LibrarySet,
+    nesting: Nesting<'a>,
+    ids: LabelIds,
+    parts: Vec<Primitive>,
 }
 
-/// Components can contain each other: `depth` puts an end to it.
-fn push_definition(
-    def: &ComponentDef,
-    xf: Transform,
-    libs: &LibrarySet,
-    depth: u8,
-    ids: &mut LabelIds,
-    out: &mut Vec<Primitive>,
-) {
-    if depth > COMPONENT_MAX_DEPTH {
-        return;
+impl<'a> Expansion<'a> {
+    fn new(libs: &'a LibrarySet, ids: LabelIds) -> Self {
+        Self {
+            libs,
+            nesting: Nesting::default(),
+            ids,
+            parts: Vec::new(),
+        }
     }
-    let id_offset = ids.reserve(&def.primitives);
-    for p in &def.primitives {
-        let mut placed = p.clone();
-        placed.apply_transform(xf);
-        if let Primitive::Component(c) = &placed {
-            if push_instance(c, libs, depth + 1, ids, out) {
-                continue;
+
+    /// Returns `false`, with nothing done, when `c` is not in the libraries.
+    fn add_instance(&mut self, c: &ComponentRef) -> bool {
+        let Some((_, def)) = self.libs.lookup(&c.name) else {
+            return false;
+        };
+        let start = self.parts.len();
+        self.add_definition(def, c.transform());
+        if !c.use_component_layers {
+            for p in &mut self.parts[start..] {
+                p.set_layer(c.layer);
             }
         }
-        placed.set_label_id(p.label_id().map(|id| id_offset + id));
-        out.push(placed);
+        true
+    }
+
+    /// A component inside itself is left out.
+    fn add_definition(&mut self, def: &'a ComponentDef, xf: Transform) {
+        if !self.nesting.enter(def) {
+            return;
+        }
+        let id_offset = self.ids.reserve(&def.primitives);
+        for p in &def.primitives {
+            let mut placed = p.clone();
+            placed.apply_transform(xf);
+            if let Primitive::Component(c) = &placed {
+                if self.add_instance(c) {
+                    continue;
+                }
+            }
+            placed.set_label_id(p.label_id().map(|id| id_offset + id));
+            self.parts.push(placed);
+        }
+        self.nesting.leave();
     }
 }
 
@@ -102,15 +106,9 @@ pub fn expanded_aabb(p: &Primitive, libs: &LibrarySet) -> Aabb {
     bb
 }
 
-/// The parts of an instance that ties can involve, where they are drawn: the primitives with a
-/// label id and the nested instances, which stay whole. Empty for anything else.
-pub(crate) fn labelled_parts(p: &Primitive, libs: &LibrarySet) -> Vec<Primitive> {
-    let Primitive::Component(c) = p else {
-        return Vec::new();
-    };
-    let Some((_, def)) = libs.lookup(&c.name) else {
-        return Vec::new();
-    };
+/// The parts of `c`, an instance of `def`, that ties can involve, where they are drawn: the
+/// primitives with a label id and the nested instances, which stay whole.
+pub(crate) fn labelled_parts(c: &ComponentRef, def: &ComponentDef) -> Vec<Primitive> {
     let is_involved = |q: &&Primitive| q.label_id().is_some() || q.is_component();
     let place = |q: &Primitive| {
         let mut q = q.clone();
@@ -135,21 +133,20 @@ pub(crate) fn explode_where(
     libs: &LibrarySet,
     pick: impl Fn(usize, &ComponentRef) -> bool,
 ) -> Vec<usize> {
-    let mut ids = LabelIds::after(prims);
-    let mut out = Vec::with_capacity(prims.len());
+    let mut expansion = Expansion::new(libs, LabelIds::after(prims));
     let mut from = Vec::with_capacity(prims.len());
     for (i, p) in prims.drain(..).enumerate() {
         let is_exploded = match &p {
-            Primitive::Component(c) => pick(i, c) && push_instance(c, libs, 0, &mut ids, &mut out),
+            Primitive::Component(c) => pick(i, c) && expansion.add_instance(c),
             _ => false,
         };
         if !is_exploded {
-            out.push(p);
+            expansion.parts.push(p);
         }
-        from.resize(out.len(), i);
+        from.resize(expansion.parts.len(), i);
     }
-    compact_label_ids(&mut out);
-    *prims = out;
+    *prims = expansion.parts;
+    compact_label_ids(prims);
     from
 }
 
@@ -221,11 +218,43 @@ mod tests {
     }
 
     #[test]
-    fn component_inside_itself_ends() {
-        let libs = libs("[1 Self]\nLI 100 100 110 100 0\nMC 101 100 0 0 project.1");
+    fn a_component_inside_itself_is_drawn_once() {
+        let copies = "MC 101 100 0 0 project.1\n".repeat(20);
+        let libs = libs(&format!(
+            "[1 Self]\nLI 100 100 110 100 0\n{copies}\
+             [2 Ping]\nLI 100 100 102 100\nMC 100 100 0 0 project.3\n\
+             [3 Pong]\nLI 100 100 103 100\nMC 100 100 0 0 project.2\nMC 100 100 0 0 project.1"
+        ));
+        let expanded = |line: &str| expand_primitive(&sheet(line)[0], &libs);
+        assert_eq!(expanded("MC 0 0 0 0 project.1"), sheet("LI 0 0 10 0"));
+        assert_eq!(
+            expanded("MC 0 0 0 0 project.2"),
+            sheet("LI 0 0 2 0\nLI 0 0 3 0\nLI 0 0 10 0")
+        );
+    }
+
+    #[test]
+    fn the_same_component_can_be_there_many_times() {
+        let libs = libs(
+            "[1 Line]\nLI 100 100 110 100\n[2 Two]\nMC 100 100 0 0 project.1\n\
+             MC 100 105 0 0 project.1\n[3 Three]\nMC 100 100 0 0 project.2\nMC 100 90 0 0 project.1",
+        );
+        let placed = sheet("MC 0 0 0 0 project.3");
+        assert_eq!(
+            expand_primitive(&placed[0], &libs),
+            sheet("LI 0 0 10 0\nLI 0 5 10 5\nLI 0 -10 10 -10")
+        );
+    }
+
+    #[test]
+    fn components_can_be_deep_inside_others() {
+        let shells = (1..20).map(|n| format!("[{n} Shell]\nMC 100 100 0 0 project.{}\n", n + 1));
+        let libs = libs(&format!(
+            "{}[20 Core]\nLI 100 100 110 100",
+            shells.collect::<String>()
+        ));
         let placed = sheet("MC 0 0 0 0 project.1");
-        let lines = usize::from(COMPONENT_MAX_DEPTH) + 1;
-        assert_eq!(expand_primitive(&placed[0], &libs).len(), lines);
+        assert_eq!(expand_primitive(&placed[0], &libs), sheet("LI 0 0 10 0"));
     }
 
     #[test]

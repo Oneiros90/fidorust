@@ -1,7 +1,8 @@
 //! Rulers: segments with a tick at each end and their length. Not saved.
 
+use fidorust_core::geom::turned;
 use fidorust_core::geom::MICRON_PER_LU;
-use fidorust_core::{Editor, Point, TextLayout, Tool, DEFAULT_FONT};
+use fidorust_core::{Editor, Point, Tool, DEFAULT_FONT};
 
 use crate::draft::draft_span;
 use crate::scene::{Paint, Scene};
@@ -68,7 +69,7 @@ impl Rulers {
         let left = -advance * label.chars().count() as f32 * 0.5;
         let top = -height - LABEL_GAP_PX / self.zoom;
         scene.text(label, DEFAULT_FONT, advance, self.paint.color, |x, down| {
-            let (dx, dy) = TextLayout::map_offset(x + left, down * height + top, sin, cos);
+            let (dx, dy) = turned(x + left, down * height + top, (sin, cos));
             [middle.0 + dx, middle.1 + dy]
         });
     }

@@ -132,11 +132,12 @@ export class LibraryDrag {
 		if (!name) return;
 		const hit = paneAt(engine.canvases, at);
 		if (hit) {
-			engine.mutate((wasm) => {
+			const placed = engine.mutate((wasm) => {
 				wasm.focus_pane(hit.pane);
-				wasm.drop_component(name, hit.x, hit.y);
+				return wasm.drop_component(name, hit.x, hit.y);
 			});
 			library.focused = null;
+			if (!placed) library.warnAboutNesting();
 		} else {
 			// Dropped nowhere: it does not stay in hand.
 			edit.setTool('select');

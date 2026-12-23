@@ -92,6 +92,7 @@ pub fn builtin_libraries() -> LibrarySet {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library::MissingComponents;
 
     #[test]
     fn components_belong_to_the_section_above() {
@@ -121,7 +122,7 @@ mod tests {
         lib.components = ["Relay [5V]", "[NC]", "a]b"]
             .into_iter()
             .map(|name| ComponentDef {
-                key: lib.next_key(),
+                key: lib.next_key(&MissingComponents::default()),
                 name: name.into(),
                 category: String::new(),
                 primitives: Vec::new(),

@@ -1,5 +1,6 @@
 //! What the pointer does on the pane in focus.
 
+use super::dragging::Grab;
 use super::{Drag, Editor, Tool};
 use crate::consts::{ZOOM_MAX_WHEEL, ZOOM_TOOL_FACTOR};
 use crate::ext::{emit_edit, EditEvent};
@@ -148,18 +149,24 @@ impl Editor {
             selected.push(index);
         }
         self.begin_drag_checkpoint();
-        if let Some(handle) = handle {
-            self.drag = Some(Drag::Handle { index, handle });
+        if handle.is_some() {
             // The handle stays put until the pointer moves, even if the pitch changes.
             self.view.hover.pointer = None;
-        } else {
-            self.drag = Some(Drag::Move {
-                grab: at.rounded(),
-                offset: Point::ZERO,
-                duplicate: false,
-            });
-            emit_edit(self, EditEvent::MoveDragBegin);
         }
+        let grab = match (handle, &self.doc.primitives[index]) {
+            (None, _) => Grab::Body(at.rounded()),
+            (Some(_), Primitive::Component(c)) => Grab::Origin(c.pos),
+            (Some(handle), _) => {
+                self.drag = Some(Drag::Handle { index, handle });
+                return;
+            }
+        };
+        self.drag = Some(Drag::Move {
+            grab,
+            offset: Point::ZERO,
+            duplicate: false,
+        });
+        emit_edit(self, EditEvent::MoveDragBegin);
     }
 
     /// Start a selection marquee at `screen`, even if a primitive is under the cursor.

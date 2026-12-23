@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use crate::editor::{Editor, Tool};
 use crate::fcd::{parse_document, ParseError};
 use crate::geom::{Point, Transform, WorldPos};
-use crate::library::{embed_user_components, expand_component, explode_where, Renames};
+use crate::library::{expand_component, explode_where, Renames};
 use crate::primitive::{component_names, ComponentRef, Primitive};
 
 impl Editor {
@@ -14,10 +14,24 @@ impl Editor {
     }
 
     /// Take a component from the libraries. A draft in progress stays there.
-    pub fn pick_component(&mut self, name: &str) {
+    ///
+    /// Returns `false`, with nothing in hand, when it cannot go inside the one being edited.
+    pub fn pick_component(&mut self, name: &str) -> bool {
+        if self.has_edited_component(name) {
+            self.set_tool(Tool::Select);
+            return false;
+        }
         self.tool = Tool::Component;
         self.pending_component = Some(name.to_string());
         self.pending_rotations = 0;
+        true
+    }
+
+    /// Whether the component called `name` is the one being edited, or has it inside.
+    fn has_edited_component(&self, name: &str) -> bool {
+        let edited = self.editing_component();
+        let edited = edited.and_then(|(stem, key)| self.writable_def(stem, key));
+        edited.is_some_and(|def| self.libs.leads_to(name, def))
     }
 
     /// Clockwise quarter turns of the component to place.
@@ -54,7 +68,7 @@ impl Editor {
             return Renames::default();
         }
         self.push_project_undo();
-        let renames = embed_user_components(&mut self.libs, names);
+        let renames = self.embed_user_components(names);
         self.bump_libs_rev();
         renames
     }
@@ -74,22 +88,31 @@ impl Editor {
 
     /// Place a component dragged from the libraries, select it and go back to the Select tool.
     /// It is turned as it was while following the pointer.
-    pub fn drop_component(&mut self, name: &str, at: impl Into<WorldPos>) {
-        if self.pending_component() != Some(name) {
-            self.pick_component(name);
+    ///
+    /// Returns `false` when it cannot go inside the component being edited.
+    pub fn drop_component(&mut self, name: &str, at: impl Into<WorldPos>) -> bool {
+        if self.pending_component() != Some(name) && !self.pick_component(name) {
+            return false;
         }
         if let Some(i) = self.insert_pending_component(at.into().rounded()) {
             self.view.selected = vec![i];
             self.set_tool(Tool::Select);
         }
+        true
     }
 
     /// Add to the sheet what is on the first one of `text`, and select it.
-    pub fn paste_primitives(&mut self, text: &str) -> Result<(), ParseError> {
+    ///
+    /// Returns `false`, with nothing added, when some of it cannot go inside the component being
+    /// edited.
+    pub fn paste_primitives(&mut self, text: &str) -> Result<bool, ParseError> {
         let first_sheet = parse_document(text)?.sheets.into_iter().next();
         let mut prims = first_sheet.map(|s| s.primitives).unwrap_or_default();
         if prims.is_empty() {
-            return Ok(());
+            return Ok(true);
+        }
+        if component_names(&prims).any(|name| self.has_edited_component(name)) {
+            return Ok(false);
         }
         let names: Vec<String> = component_names(&prims).map(str::to_string).collect();
         self.push_undo_embedding(&names).apply(&mut prims);
@@ -97,7 +120,7 @@ impl Editor {
             p.set_layer(self.doc.layers.clamp_id(p.layer()));
         }
         self.view.selected = self.insert_copies(prims);
-        Ok(())
+        Ok(true)
     }
 
     /// Replace the selected components with the primitives they are made of.

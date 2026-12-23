@@ -70,9 +70,10 @@ impl App {
         }
     }
 
-    /// Text that is not a drawing is ignored.
-    pub fn paste_selection(&mut self, text: &str) {
-        let _ = self.editor.paste_primitives(text);
+    /// Text that is not a drawing is ignored. Returns `false` when some of it cannot go inside the
+    /// component being edited.
+    pub fn paste_selection(&mut self, text: &str) -> bool {
+        self.editor.paste_primitives(text).unwrap_or(true)
     }
 
     /// The sheet as SVG. Options: `{ margin_lu, bw, layers: [{ show, invert, color }] }`. What is

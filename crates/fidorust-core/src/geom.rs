@@ -166,6 +166,7 @@ impl Aabb {
 }
 
 /// Where the artwork of a component goes: clockwise quarter turns, then the mirror, then `origin`.
+/// The mirror comes last: what is already mirrored turns the other way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Transform {
     pub origin: Point,
@@ -199,6 +200,11 @@ impl Transform {
         };
         Point::new(place(self.origin.x, x), place(self.origin.y, y))
     }
+}
+
+/// An offset turned by an angle, given by its sine and cosine: counterclockwise on the screen.
+pub fn turned(x: f32, y: f32, (sin, cos): (f32, f32)) -> (f32, f32) {
+    (x * cos + y * sin, -x * sin + y * cos)
 }
 
 /// Nearest multiple of `pitch`. Halfway values go away from zero.

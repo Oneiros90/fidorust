@@ -50,6 +50,26 @@ fn one_made_in_a_user_library_is_placed_as_a_project_copy() {
     }
 }
 
+/// It would take the place of a missing component, even inside itself, or join a common node.
+#[test]
+fn a_new_component_does_not_answer_to_a_name_in_use() {
+    let mut ed = open(
+        "CN 045 | project.C02\nLI 0 0 9 0\nMC 0 0 0 0 project.c01\n[FIDOLIB project]\n\
+         [C04 Box]\nMC 100 100 0 0 C03\n",
+    );
+    ed.select_all();
+    let created = ed.create_component_from_selection("project", "New");
+    assert_eq!(created, Some(("project".into(), "C05".into())));
+    assert!(ed.libs().lookup("project.C01").is_none(), "still missing");
+
+    let mut ed = open("LI 0 0 9 0\nMC 0 0 0 0 project.C01\n");
+    let mine = ed.create_user_library("Mine");
+    ed.select_all();
+    let created = ed.create_component_from_selection(&mine, "New");
+    assert_eq!(created, Some((mine, "C01".into())));
+    assert_eq!(keys(&ed, "project"), ["C02"], "nor does its copy");
+}
+
 #[test]
 fn it_is_saved_with_the_project() {
     let mut ed = open("LI 5 5 15 5");

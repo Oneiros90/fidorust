@@ -3,10 +3,10 @@
 use std::fmt::Display;
 
 use fidorust_core::library::artwork;
-use fidorust_core::primitive::{STYLE_BOLD, STYLE_ITALIC, STYLE_MIRRORED, STYLE_UNDERLINE};
+use fidorust_core::primitive::{STYLE_BOLD, STYLE_ITALIC, STYLE_UNDERLINE};
 use fidorust_core::{
     Aabb, Bezier, LayerSet, LibrarySet, PadStyle, PcbPad, PcbTrack, Point, Poly, Primitive,
-    PrimitiveDefaults, Rect, Text, TextLayout, DEFAULT_FONT,
+    PrimitiveDefaults, Rect, Text, DEFAULT_FONT,
 };
 
 use crate::primitives::by_layer;
@@ -234,10 +234,13 @@ fn text(t: &Text, color: &str, stroke: f32) -> String {
         font => font,
     };
     let has = |flag| t.style & flag != 0;
-    let mirrored = has(STYLE_MIRRORED);
-    let place = if t.angle != 0 || mirrored {
-        let mirror = if mirrored { " scale(-1,1)" } else { "" };
-        let turn = -(t.angle as f32);
+    let place = if t.angle != 0 || t.is_mirrored() {
+        // Turning and then mirroring is the same as mirroring and then turning the other way.
+        let (turn, mirror) = if t.is_mirrored() {
+            (t.angle, " scale(-1,1)")
+        } else {
+            (-t.angle, "")
+        };
         format!(r#"transform="translate({x:.2},{y:.2}) rotate({turn}){mirror}" x="0" y="0""#)
     } else {
         format!(r#"x="{x:.2}" y="{y:.2}""#)
@@ -258,17 +261,12 @@ fn text(t: &Text, color: &str, stroke: f32) -> String {
         xml_escape(&t.text),
     );
     if has(STYLE_UNDERLINE) {
-        let (start, end) = if mirrored {
-            (-width, 0.0)
-        } else {
-            (0.0, width)
-        };
-        let (sin, cos) = (t.angle as f32).to_radians().sin_cos();
+        let place = t.placement();
         let below = |along| {
-            let (dx, dy) = TextLayout::map_offset(along, size, sin, cos);
+            let (dx, dy) = place(along, size);
             [x + dx, y + dy]
         };
-        out += &segment(below(start), below(end), color, stroke);
+        out += &segment(below(0.0), below(width), color, stroke);
     }
     out
 }

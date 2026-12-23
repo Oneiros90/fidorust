@@ -28,11 +28,11 @@ test('the field over a text', () => {
 	const edit = { text: 'R1', wx: 10, wy: 20, sx: 3, sy: 4, angle: 90, style: 0 };
 	const view = { zoom: 8, panX: 4, panY: -4 };
 	const box = textBox(edit, view, 2);
-	const transform = 'rotate(-90deg) scaleX(1)';
+	const transform = 'scaleX(1) rotate(-90deg)';
 	assert.deepEqual(box, { x: 42, y: 78, cellWidth: 12, cellHeight: 16, transform });
 	const small = textBox({ ...edit, sx: 1, sy: 1, style: 4 }, view, 2);
 	assert.deepEqual([small.cellWidth, small.cellHeight], [6, 8]);
-	assert.match(small.transform, /scaleX\(-1\)/);
+	assert.equal(small.transform, 'scaleX(-1) rotate(-90deg)', 'turned, then mirrored');
 });
 
 let now = 0;

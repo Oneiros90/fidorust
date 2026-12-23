@@ -8,14 +8,22 @@ use crate::labels::LabelIds;
 use crate::library::artwork;
 use crate::primitive::{translate, Primitive};
 
+/// Where the translation of a move drag starts.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Grab {
+    /// Unsnapped pointer position: what is off the snap lattice stays so.
+    Body(Point),
+    /// Reference point of the component held by its handle: it goes on the lattice.
+    Origin(Point),
+}
+
 /// What the pointer drags.
 #[derive(Clone, Debug)]
 pub(super) enum Drag {
     /// The selection.
     Move {
-        /// Unsnapped pointer position at the start of the drag.
-        grab: Point,
-        /// Translation so far: snapped pointer minus snapped `grab`.
+        grab: Grab,
+        /// Translation so far.
         offset: Point,
         /// The originals stay, and a ghost follows the pointer.
         duplicate: bool,
@@ -45,10 +53,15 @@ pub(super) enum Drag {
 }
 
 impl Editor {
-    /// Translation of a move drag from `grab` to `world`. Both ends snap the same way, so
-    /// changing the pitch mid-drag does not make the selection jump away from the pointer.
-    fn move_offset(&self, grab: Point, world: Point) -> Point {
-        self.snap_pt(world) - self.snap_pt(grab)
+    /// Translation of a move drag from `grab` to the pointer at `world`.
+    fn move_offset(&self, grab: Grab, world: Point) -> Point {
+        let start = match grab {
+            // Both ends snap the same way, so changing the pitch mid-drag does not make the
+            // selection jump away from the pointer.
+            Grab::Body(at) => self.snap_pt(at),
+            Grab::Origin(at) => at,
+        };
+        self.snap_pt(world) - start
     }
 
     fn translate_selected(&mut self, delta: Point) {

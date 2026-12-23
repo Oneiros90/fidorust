@@ -39,8 +39,8 @@ pub const UNDO_CAP: usize = 64;
 pub const VIEW_CULL_MARGIN: i32 = 50;
 /// Extra expand on primitive AABB when testing viewport intersection.
 pub const AABB_CULL_EXPAND: i32 = 30;
-/// Nested-component expansion depth (original FidoCAD).
-pub const COMPONENT_MAX_DEPTH: u8 = 8;
+/// Components inside each other that are drawn. Far more than any drawing has.
+pub const COMPONENT_MAX_DEPTH: usize = 32;
 /// Default `TY` font size inserted by the Text tool (a `TE` line is always 5 by 3).
 pub const DEFAULT_TEXT_SY: i32 = 4;
 pub const DEFAULT_TEXT_SX: i32 = 3;

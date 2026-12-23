@@ -1,10 +1,11 @@
 //! Create, rename, delete, and move component definitions.
 
+use std::collections::HashSet;
+
 use crate::editor::Editor;
 use crate::labels::compact_label_ids;
 use crate::library::{
-    component_full_name, embed_user_components, explode_components, placed_names, ComponentDef,
-    LibraryKind, Renames,
+    component_full_name, explode_components, placed_names, ComponentDef, LibraryKind, Renames,
 };
 use crate::primitive::{component_names, translate, ComponentRef, Primitive};
 use crate::COMPONENT_ORIGIN;
@@ -31,16 +32,18 @@ impl Editor {
         if bb.is_empty() {
             return None;
         }
+        let key = self
+            .libs
+            .library(stem)?
+            .next_key(&self.missing_components());
         self.push_project_undo();
-        let (body, from) = self.take_selected();
-        let mut primitives: Vec<Primitive> = body;
+        let (mut primitives, from) = self.take_selected();
         // A label left on one side of the new component is no longer tied.
         compact_label_ids(&mut primitives);
         compact_label_ids(&mut self.doc.primitives);
         translate(&mut primitives, COMPONENT_ORIGIN - bb.min);
 
         let lib = self.libs.library_mut(stem)?;
-        let key = lib.next_key();
         let name = component_full_name(stem, &key);
         let to_embed: Vec<String> = if is_user_library {
             vec![name.clone()]
@@ -54,7 +57,7 @@ impl Editor {
             primitives,
         });
         self.bump_libs_rev();
-        let renames = embed_user_components(&mut self.libs, &to_embed);
+        let renames = self.embed_user_components(&to_embed);
         let instance = ComponentRef {
             layer: self.layer,
             use_component_layers: false,
@@ -68,8 +71,7 @@ impl Editor {
     /// Take the selection off the sheet. Returns it, and the indices that the primitives left
     /// there had.
     fn take_selected(&mut self) -> (Vec<Primitive>, Vec<usize>) {
-        let selected: std::collections::HashSet<usize> =
-            self.view.selected.iter().copied().collect();
+        let selected: HashSet<usize> = self.view.selected.iter().copied().collect();
         let mut taken = Vec::new();
         let mut from = Vec::new();
         let prims = std::mem::take(&mut self.doc.primitives);
@@ -154,17 +156,24 @@ impl Editor {
     }
 
     /// Make loose primitives of the instances of the components called `names`, in the project
-    /// and inside every library.
+    /// and inside every library. The common nodes forget those names.
     pub(super) fn explode_everywhere(&mut self, names: &[String]) {
         let known = self.libs.clone();
         for doc in self.docs_mut() {
             doc.for_each_primitives_mut(|prims| explode_components(prims, &known, names));
         }
+        self.forget_common_nodes(names);
         let libraries = self.libs.libraries.iter_mut();
         for def in libraries.flat_map(|lib| &mut lib.components) {
             explode_components(&mut def.primitives, &known, names);
         }
         self.clear_all_selections();
+    }
+
+    fn forget_common_nodes(&mut self, names: &[String]) {
+        for doc in self.docs_mut() {
+            doc.remove_common_node_keys(names);
+        }
     }
 
     /// Remove a component. Its instances become loose primitives.
@@ -235,10 +244,7 @@ impl Editor {
         let source = self.libs.library(stem)?;
         let dest = self.libs.library(dest_stem)?;
         let def = source.find(key)?;
-        let dest_key = match dest.find(&def.key) {
-            None => def.key.clone(),
-            Some(_) => dest.next_key(),
-        };
+        let dest_key = dest.key_for_copy(&def.key, &self.missing_components());
         let moved = ComponentDef {
             key: dest_key.clone(),
             category: section.to_string(),
@@ -260,6 +266,9 @@ impl Editor {
             self.libs.library_mut(stem)?.remove(key);
             self.follow_edited((stem, key), (dest_stem, &dest_key));
         }
+        if leaves_project && !is_needed {
+            self.forget_common_nodes(std::slice::from_ref(&old_name));
+        }
         let nested: Vec<String> = component_names(&moved.primitives)
             .map(str::to_string)
             .collect();
@@ -268,7 +277,7 @@ impl Editor {
             let renames = Renames::one(&old_name, &new_name);
             self.rename_everywhere(&renames);
             if enters_project {
-                embed_user_components(&mut self.libs, &nested);
+                self.embed_user_components(&nested);
             }
         }
         Some(dest_key)

@@ -59,16 +59,18 @@ impl App {
         to_json(&components.collect::<Vec<_>>())
     }
 
-    /// Take a component from the libraries, to be placed with a click.
+    /// Take a component from the libraries, to be placed with a click. One that cannot go inside
+    /// the component being edited is not taken.
     pub fn pick_component(&mut self, name: &str) {
         self.editor.pick_component(name);
         self.editor.clear_hover();
     }
 
-    /// Place a component dragged from the libraries on the pane in focus.
-    pub fn drop_component(&mut self, name: &str, sx: f32, sy: f32) {
+    /// Place a component dragged from the libraries on the pane in focus. Returns `false` when it
+    /// cannot go inside the component being edited.
+    pub fn drop_component(&mut self, name: &str, sx: f32, sy: f32) -> bool {
         let at = self.editor.screen_to_world(sx, sy);
-        self.editor.drop_component(name, at);
+        self.editor.drop_component(name, at)
     }
 
     pub fn split_selected_components(&mut self) {

@@ -237,6 +237,9 @@ export const it: typeof en = {
 	padReachSolder: 'Solo lato saldature',
 	padReachComponent: 'Solo lato componenti',
 	layer: 'Layer',
+	componentNestingTitle: 'Componente dentro sé stesso',
+	componentNestingBody:
+		'Il componente in modifica non può contenere sé stesso, né un componente che lo ha al suo interno.',
 	componentLayerWarningTitle: 'Layer del componente',
 	componentLayerWarningBody:
 		'Questo simbolo è in una libreria locale sul dispositivo e usa layer diversi dal layer 0. Quei numeri di layer sono quelli del progetto in cui viene piazzato: colori e visibilità possono cambiare da un disegno all’altro.',

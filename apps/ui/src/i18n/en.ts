@@ -236,6 +236,9 @@ export const en = {
 	padReachSolder: 'Solder side only',
 	padReachComponent: 'Component side only',
 	layer: 'Layer',
+	componentNestingTitle: 'Component inside itself',
+	componentNestingBody:
+		'The component being edited cannot contain itself, nor a component that has it inside.',
 	componentLayerWarningTitle: 'Component layers',
 	componentLayerWarningBody:
 		'This symbol is stored in a library on this device and uses layers other than layer 0. Those layer numbers refer to whatever project the symbol is placed into, so colours and visibility may look different in other drawings.',

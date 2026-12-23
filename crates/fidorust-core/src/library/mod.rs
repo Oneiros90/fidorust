@@ -3,7 +3,9 @@
 mod embed;
 mod expand;
 mod merge;
+mod missing;
 mod model;
+mod nesting;
 mod renames;
 mod set;
 mod tree;
@@ -14,7 +16,9 @@ pub use expand::{
     unresolved_components,
 };
 pub(crate) use expand::{explode_components, explode_where, labelled_parts};
+pub use missing::MissingComponents;
 pub use model::{ComponentDef, Library, LibraryKind};
+pub(crate) use nesting::Nesting;
 pub use renames::Renames;
 pub use set::LibrarySet;
 pub use tree::{LibCategory, LibComponentItem, LibTreeNode};

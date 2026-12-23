@@ -3,7 +3,7 @@
 use super::*;
 use fidorust_core::hit::marquee_select;
 use fidorust_core::primitive::{STYLE_ITALIC, STYLE_MIRRORED};
-use fidorust_core::{LayerId, LayerSet, Primitive, Text, TextLayout, DEFAULT_FONT};
+use fidorust_core::{LayerId, LayerSet, Primitive, Text, DEFAULT_FONT};
 use fidorust_gpu::font::install_hit_hooks;
 use fidorust_gpu::tessellate_primitives;
 
@@ -25,15 +25,21 @@ fn text(text: &str, angle: i32, style: u32) -> Primitive {
     })
 }
 
-/// Bounds of the characters along and across the direction of the text, from its origin.
-fn drawn_box(p: &Primitive, angle: i32) -> [f64; 4] {
+/// An offset turned counterclockwise by `angle`.
+fn turned((x, y): (f64, f64), angle: i32) -> (f64, f64) {
     let (sin, cos) = f64::from(angle).to_radians().sin_cos();
+    (x * cos + y * sin, y * cos - x * sin)
+}
+
+/// Bounds of the characters along and across the direction of the text, from its origin. A text
+/// turns by `angle`, and then is mirrored when `flip` is -1.
+fn drawn_box(p: &Primitive, angle: i32, flip: f64) -> [f64; 4] {
     let scene = tessellate_primitives(std::slice::from_ref(p), &LayerSet::default());
     assert!(!scene.fills.is_empty());
     let everything = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
     scene.fills.iter().fold(everything, |b, v| {
         let [dx, dy] = v.pos.map(|c| f64::from(c) - ORIGIN);
-        let (x, y) = (dx * cos - dy * sin, dx * sin + dy * cos);
+        let (x, y) = turned((dx * flip, dy), -angle);
         [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)]
     })
 }
@@ -80,11 +86,16 @@ fn the_hit_area_hugs_the_characters() {
         ] {
             for angle in [0, 45, 90, 180, 270] {
                 let p = text(label, angle, style);
-                let [x0, y0, x1, y1] = drawn_box(&p, angle);
-                let (sin, cos) = (angle as f32).to_radians().sin_cos();
+                let flip = if style & STYLE_MIRRORED != 0 {
+                    -1.0
+                } else {
+                    1.0
+                };
+                let [x0, y0, x1, y1] = drawn_box(&p, angle, flip);
+                assert!(x0 > -4.0 && y0 > -4.0, "from the origin on");
                 let hit = |along: f64, down: f64| {
-                    let (dx, dy) = TextLayout::map_offset(along as f32, down as f32, sin, cos);
-                    p.body_hit_xy(ORIGIN + f64::from(dx), ORIGIN + f64::from(dy), tol2)
+                    let (dx, dy) = turned((along, down), angle);
+                    p.body_hit_xy(ORIGIN + dx * flip, ORIGIN + dy, tol2)
                 };
                 let (cx, cy) = ((x0 + x1) * 0.5, (y0 + y1) * 0.5);
                 let e = 0.05;
@@ -106,7 +117,7 @@ fn the_hit_area_hugs_the_characters() {
 fn thin_text_stays_clickable() {
     install_hit_hooks();
     let p = text("-", 0, 0);
-    let [x0, y0, x1, y1] = drawn_box(&p, 0);
+    let [x0, y0, x1, y1] = drawn_box(&p, 0, 1.0);
     let (cx, cy) = (ORIGIN + (x0 + x1) * 0.5, ORIGIN + (y0 + y1) * 0.5);
     let side = (y1 - y0) * 2.0;
     assert!(p.body_hit_xy(cx, cy + side * 0.49, side * side));
@@ -117,7 +128,7 @@ fn thin_text_stays_clickable() {
 fn a_marquee_selects_by_the_characters() {
     install_hit_hooks();
     let p = text("RRRRRR", 0, STYLE_ITALIC);
-    let [x0, y0, x1, y1] = drawn_box(&p, 0).map(|v| v + ORIGIN);
+    let [x0, y0, x1, y1] = drawn_box(&p, 0, 1.0).map(|v| v + ORIGIN);
     let select = |a: Point, b: Point| {
         let prims = std::slice::from_ref(&p);
         marquee_select(prims, &builtin_libraries(), &LayerSet::default(), a, b)

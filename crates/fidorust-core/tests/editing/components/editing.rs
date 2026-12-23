@@ -1,10 +1,11 @@
 //! A definition on the canvas, in place of the project.
 
 use fidorust_core::properties::PropField;
-use fidorust_core::{Editor, LayerId, Tool};
+use fidorust_core::{Editor, LayerId, Point, Tool};
 
 use crate::support::{
-    definition, drag, drawn, fcd_lines, keys, move_to, open, press, release, saved,
+    definition, drag, drawn, fcd_lines, keys, move_to, open, open_with_user_library, press,
+    release, saved,
 };
 
 fn editing_a_box() -> Editor {
@@ -280,4 +281,45 @@ fn a_component_deleted_during_a_drag_does_not_come_back_with_its_undo() {
     assert_all_resolved(&ed);
     ed.undo();
     assert_eq!(saved(&ed), before);
+}
+
+/// C01 is in C02, which is in C03.
+const MATRYOSHKA: &str = "LI 0 0 9 0\n[FIDOLIB project]\n[C01 A]\nLI 100 100 120 100\n\
+                          [C02 B]\nMC 100 100 0 0 project.C01\n[C03 C]\nMC 100 100 0 0 project.C02\n\
+                          [C04 D]\nLI 100 100 120 100\n";
+
+#[test]
+fn a_component_does_not_go_inside_itself() {
+    let mut ed = open(MATRYOSHKA);
+    assert!(ed.pick_component("project.C01"), "anything goes on a sheet");
+    assert!(ed.enter_component_edit("project", "C01"));
+    ed.pick_component("project.C04");
+    for name in ["project.C01", "PROJECT.c01", "project.C02", "project.C03"] {
+        assert!(!ed.pick_component(name), "{name}");
+        assert_eq!((ed.tool(), ed.pending_component()), (Tool::Select, None));
+        assert!(!ed.drop_component(name, Point::new(50, 50)), "{name}");
+        let lines = format!("[FIDOCAD]\nLI 0 0 5 5\nMC 0 0 0 0 {name}\n");
+        assert!(!ed.paste_primitives(&lines).unwrap(), "{name}");
+    }
+    assert!(!ed.can_undo());
+    assert_eq!(drawn(&ed), ["LI 100 100 120 100"]);
+    assert!(ed.drop_component("project.C04", Point::new(50, 50)));
+    assert!(ed.drop_component("080", Point::new(60, 50)));
+    assert_eq!(drawn(&ed).len(), 3);
+    assert!(ed.save_component_edit());
+    assert_eq!(ed.pending_component(), Some("project.C01"), "as before");
+}
+
+/// Its copy in the project library is still the same component.
+#[test]
+fn a_user_component_does_not_go_inside_itself() {
+    let mut ed = open_with_user_library(
+        "[FIDOLIB project]\n[R1 Mine]\nLI 0 0 1 1\n",
+        "[R1 Mine]\nLI 0 0 1 1\n",
+    );
+    assert!(ed.enter_component_edit("Mine", "R1"));
+    assert!(!ed.drop_component("Mine.R1", Point::new(0, 0)));
+    ed.cancel_component_edit();
+    assert!(ed.enter_component_edit("project", "R1"));
+    assert!(!ed.drop_component("Mine.R1", Point::new(0, 0)));
 }

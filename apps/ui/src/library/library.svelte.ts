@@ -224,6 +224,16 @@ export class Library {
 		this.app.engine?.mutate((wasm) => wasm.cancel_component_edit());
 	};
 
+	/** A component is not placed inside itself, not even with another one around it. */
+	warnAboutNesting() {
+		const { dialogs, t } = this.app;
+		dialogs.open({
+			kind: 'message',
+			title: t.componentNestingTitle,
+			body: t.componentNestingBody
+		});
+	}
+
 	/** Other programs draw a component with the layer of its instance only from layer 0. */
 	#warnAboutLayers() {
 		const { dialogs, t } = this.app;

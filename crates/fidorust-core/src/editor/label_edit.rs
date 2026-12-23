@@ -2,11 +2,11 @@
 
 use super::history::SheetSnap;
 use super::{Editor, TextEditSession};
-use crate::consts::{COMPONENT_MAX_DEPTH, LABEL_GAP};
+use crate::consts::LABEL_GAP;
 use crate::geom::Point;
 use crate::hit::primitive_selectable;
 use crate::labels::{label_of, label_ties, LabelIds, LabelTie};
-use crate::library::{expanded_aabb, labelled_parts};
+use crate::library::{expanded_aabb, labelled_parts, Nesting};
 use crate::primitive::Primitive;
 
 /// A label being typed for the first time. It enters the history only when it is confirmed.
@@ -90,7 +90,7 @@ impl Editor {
         let prims = &self.pane_sheet(pane).primitives;
         let mut lines = Vec::new();
         if self.show_label_lines {
-            self.push_all_label_lines(prims, 0, &mut lines);
+            self.push_all_label_lines(prims, &mut Nesting::default(), &mut lines);
         } else {
             let selected = self.pane_selected(pane);
             let ties = label_ties(prims).into_iter();
@@ -101,16 +101,24 @@ impl Editor {
     }
 
     /// Lines of the ties in `prims`, then of those inside its component instances.
-    fn push_all_label_lines(&self, prims: &[Primitive], depth: u8, out: &mut Vec<LabelLine>) {
+    fn push_all_label_lines<'a>(
+        &'a self,
+        prims: &[Primitive],
+        nesting: &mut Nesting<'a>,
+        out: &mut Vec<LabelLine>,
+    ) {
         let ties = label_ties(prims).into_iter();
         out.extend(ties.filter_map(|t| self.label_line(prims, t)));
-        if depth > COMPONENT_MAX_DEPTH {
-            return;
-        }
         for p in prims {
-            let parts = labelled_parts(p, &self.libs);
-            if !parts.is_empty() {
-                self.push_all_label_lines(&parts, depth + 1, out);
+            let Primitive::Component(c) = p else {
+                continue;
+            };
+            let Some((_, def)) = self.libs.lookup(&c.name) else {
+                continue;
+            };
+            if nesting.enter(def) {
+                self.push_all_label_lines(&labelled_parts(c, def), nesting, out);
+                nesting.leave();
             }
         }
     }

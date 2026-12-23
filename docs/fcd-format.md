@@ -69,12 +69,12 @@ Coordinates are whole numbers. One unit is 127 µm (5 mils), `x` grows to the ri
 | `MC x y rotations mirrored name [layer]` | [Component](#components-mc) |
 | `LB number` ★ | Ties a [label](#labels-lb) to the object it names |
 
-- **Text**: `sy` and `sx` are the height and the width of a character, `angle` is in degrees. `style` adds 1 for bold, 2 for italic and 4 for mirrored. In `font`, `*` is the standard font and `++` a space.
+- **Text**: `sy` and `sx` are the height and the width of a character, `angle` is in degrees. `style` adds 1 for bold, 2 for italic and 4 for mirrored: the text turns by its angle, counterclockwise, and then is mirrored. In `font`, `*` is the standard font and `++` a space.
 - **Pad**: `style` is 0 for oval, 1 for rectangular and 2 for rounded. `access` ★ is the side where tracks can reach the pad: 0 (or missing) both, 1 the solder side, 2 the component side.
 
 ### Components (`MC`)
 
-A component is a reference to a library, not a copy of its artwork. `name` is the key alone for the standard libraries (`080`), otherwise the file of the library and the key (`project.C01`). `rotations` counts the clockwise quarter turns, and `mirrored` is 1 when the component is mirrored.
+A component is a reference to a library, not a copy of its artwork. `name` is the key alone for the standard libraries (`080`), otherwise the file of the library and the key (`project.C01`). `rotations` counts the clockwise quarter turns, and `mirrored` is 1 when the component, after turning, is mirrored.
 
 Without `[layer]`, each part of the component is on its own layer, the one it has in the library: this is how the original FidoCAD works. With it ★, even when it is 0, the whole component is on that layer.
 

@@ -46,6 +46,32 @@ fn the_ends_of_a_selected_object_are_handles() {
     assert_eq!(drawn(&ed), ["LI 10 10 50 10"]);
 }
 
+/// By its handle a component goes on the snap lattice, with all that is selected.
+#[test]
+fn the_handle_of_a_component_moves_the_selection() {
+    let mut ed = open(
+        "MC 51 52 0 0 project.C01\nLI 0 0 40 0\n[FIDOLIB project]\n[C01 A]\nLI 100 100 130 100\n",
+    );
+    ed.set_selected(vec![0, 1]);
+    press(&mut ed, 51, 52);
+    release(&mut ed, 51, 52);
+    assert!(!ed.can_undo(), "a click moves nothing");
+    drag(&mut ed, (51, 52), (61, 71));
+    assert_eq!(drawn(&ed), ["MC 60 70 0 0 project.C01", "LI 9 18 49 18"]);
+    ed.undo();
+    assert_eq!(drawn(&ed), ["MC 51 52 0 0 project.C01", LINE]);
+    assert!(!ed.can_undo());
+}
+
+/// The points of the artwork are no handles, even when it is a single line.
+#[test]
+fn a_component_held_by_its_artwork_does_not_jump() {
+    let mut ed = open("MC 50 50 0 0 project.C01\n[FIDOLIB project]\n[C01 A]\nLI 100 100 130 100\n");
+    ed.select_all();
+    drag(&mut ed, (80, 50), (90, 50));
+    assert_eq!(drawn(&ed), ["MC 60 50 0 0 project.C01"]);
+}
+
 #[test]
 fn right_click_turns_the_selection_during_the_drag() {
     let mut ed = open(LINE);

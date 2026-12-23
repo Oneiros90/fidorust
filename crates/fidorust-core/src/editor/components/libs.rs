@@ -4,9 +4,9 @@ use crate::editor::{Editor, Tool};
 use crate::layers::LayerId;
 use crate::library::{
     component_full_name, embed_user_components, placed_names, unresolved_components, Library,
-    LibraryKind, PROJECT_STEM,
+    LibraryKind, MissingComponents, Renames, PROJECT_STEM,
 };
-use crate::primitive::Primitive;
+use crate::primitive::{component_names, Primitive};
 
 fn use_other_layers(prims: &[Primitive]) -> bool {
     prims
@@ -114,6 +114,26 @@ impl Editor {
         self.explode_everywhere(&names);
     }
 
+    /// Copy into the project library the components of the user libraries called `names`, with
+    /// those inside them. Returns the names of the copies.
+    pub(super) fn embed_user_components(&mut self, names: &[String]) -> Renames {
+        let missing = self.missing_components();
+        embed_user_components(&mut self.libs, names, &missing)
+    }
+
+    /// Components that no library has, among those on the sheets, inside others and in the common
+    /// nodes.
+    pub(super) fn missing_components(&self) -> MissingComponents {
+        let sheets = self.docs().flat_map(|doc| &doc.sheets);
+        let sheets = sheets.map(|sheet| &sheet.primitives);
+        let defs = self.libs.libraries.iter().flat_map(|lib| &lib.components);
+        let placed = sheets.chain(defs.map(|def| &def.primitives));
+        let placed = placed.flat_map(|prims| component_names(prims));
+        let common = self.docs().flat_map(|doc| &doc.common_node_groups);
+        let common = common.flatten().map(String::as_str);
+        MissingComponents::among(placed.chain(common), &self.libs)
+    }
+
     /// Copy into the project library the components of the user libraries that the project uses,
     /// so that its file can be opened where those libraries are not. False when there are none.
     pub fn fold_user_library_components(&mut self) -> bool {
@@ -124,7 +144,7 @@ impl Editor {
             return false;
         }
         self.push_project_undo();
-        let renames = embed_user_components(&mut self.libs, &names);
+        let renames = self.embed_user_components(&names);
         self.persistent_doc_mut().rename_components(&renames);
         self.bump_libs_rev();
         true

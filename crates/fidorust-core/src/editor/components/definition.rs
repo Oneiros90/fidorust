@@ -6,7 +6,6 @@ use crate::editor::history::{History, ProjectSnap};
 use crate::editor::panes::Panes;
 use crate::editor::{Editor, Tool};
 use crate::layers::LayerId;
-use crate::library::embed_user_components;
 use crate::primitive::Primitive;
 
 /// The definition that takes the place of the project on the canvas.
@@ -48,7 +47,7 @@ impl Editor {
         let names = self.selected_component_names();
         if names.iter().any(|name| self.libs.is_user_component(name)) {
             self.push_project_undo();
-            let renames = embed_user_components(&mut self.libs, &names);
+            let renames = self.embed_user_components(&names);
             self.doc.rename_components(&renames);
             self.bump_libs_rev();
         }

@@ -26,7 +26,8 @@ export function textBox(edit: TextEdit, { zoom, panX, panY }: View, pixelRatio: 
 		y: (edit.wy * zoom + panY) / pixelRatio,
 		cellWidth: Math.max(1.5, edit.sx) * scale,
 		cellHeight: Math.max(2, edit.sy) * scale,
-		transform: `rotate(${-edit.angle}deg) scaleX(${edit.style & STYLE_MIRRORED ? -1 : 1})`
+		// The transform on the right comes first.
+		transform: `scaleX(${edit.style & STYLE_MIRRORED ? -1 : 1}) rotate(${-edit.angle}deg)`
 	};
 }
 

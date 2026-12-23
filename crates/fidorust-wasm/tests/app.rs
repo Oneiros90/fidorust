@@ -106,7 +106,7 @@ fn a_component_is_placed_on_the_pane_that_is_clicked() {
 #[test]
 fn a_component_dropped_is_selected() {
     let mut app = open_at_scale("[FIDOCAD]\n");
-    app.drop_component("080", 200.0, 300.0);
+    assert!(app.drop_component("080", 200.0, 300.0));
     let s = status(&app);
     assert_eq!((&s["selected"], &s["tool"]), (&json!(1), &json!("select")));
     assert_eq!(
@@ -287,15 +287,24 @@ fn export_options() {
 }
 
 #[test]
+fn a_component_is_not_placed_inside_itself() {
+    let mut app = open_at_scale("[FIDOCAD]\n[FIDOLIB project]\n[C01 A]\nLI 0 0 9 9\n");
+    assert!(app.enter_component_edit("project", "C01"));
+    assert!(!app.drop_component("project.C01", 200.0, 300.0));
+    assert!(!app.paste_selection("[FIDOCAD]\nMC 0 0 0 0 project.C01\n"));
+    assert_eq!(status(&app)["n"], 1);
+}
+
+#[test]
 fn clipboard_is_the_selection_or_the_sheet() {
     let mut app = open_at_scale(TWO_SHEETS);
     let sheet = app.clipboard_fcd();
     assert!(sheet.contains("LI 0 0 9 9") && !sheet.contains("LI 9 0 0 9"));
     app.key("a", true);
     let selection = app.clipboard_fcd();
-    app.paste_selection("not a drawing");
+    assert!(app.paste_selection("not a drawing"), "nothing to say");
     assert_eq!(status(&app)["n"], 1);
-    app.paste_selection(&selection);
+    assert!(app.paste_selection(&selection));
     assert_eq!(status(&app)["n"], 2);
 }
 

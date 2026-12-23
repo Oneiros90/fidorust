@@ -1,6 +1,6 @@
 //! One library and its components.
 
-use super::PROJECT_STEM;
+use super::{MissingComponents, PROJECT_STEM};
 use crate::naming::unique_name;
 use crate::primitive::{macro_code, Primitive};
 use serde::Serialize;
@@ -123,11 +123,24 @@ impl Library {
     }
 
     /// First free key of `C01`, `C02`, …
-    pub fn next_key(&self) -> String {
+    pub fn next_key(&self, missing: &MissingComponents) -> String {
         (1u32..)
             .map(|n| format!("C{n:02}"))
-            .find(|key| self.find(key).is_none())
+            .find(|key| self.is_free(key, missing))
             .expect("fewer components than keys")
+    }
+
+    /// Key for a component that comes from another library: `key`, when it is free.
+    pub fn key_for_copy(&self, key: &str, missing: &MissingComponents) -> String {
+        if self.is_free(key, missing) {
+            key.to_string()
+        } else {
+            self.next_key(missing)
+        }
+    }
+
+    fn is_free(&self, key: &str, missing: &MissingComponents) -> bool {
+        self.find(key).is_none() && !missing.has(self, key)
     }
 
     pub fn unique_display_name(&self, base: &str) -> String {
@@ -224,12 +237,13 @@ mod tests {
 
     #[test]
     fn first_free_key() {
+        let none = MissingComponents::default();
         let mut lib = Library::empty_project();
-        assert_eq!(lib.next_key(), "C01");
+        assert_eq!(lib.next_key(&none), "C01");
         lib.components = ["c01", "C03"].map(|key| def(key, "", "080")).into();
-        assert_eq!(lib.next_key(), "C02");
+        assert_eq!(lib.next_key(&none), "C02");
         lib.remove("C01");
-        assert_eq!(lib.next_key(), "C01");
+        assert_eq!(lib.next_key(&none), "C01");
     }
 
     #[test]

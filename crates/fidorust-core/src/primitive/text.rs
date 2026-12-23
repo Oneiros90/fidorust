@@ -1,9 +1,9 @@
 //! Text primitive and style flags.
 
 use super::glyphs::{glyph_bounds, glyph_ink};
-use super::{Shape, TextLayout};
+use super::Shape;
 use crate::consts::{FONT_SIZE, TEXT_ANGLE};
-use crate::geom::{Aabb, Point};
+use crate::geom::{turned, Aabb, Point};
 use crate::layers::LayerId;
 use crate::properties::{PropField, PropFieldValue};
 
@@ -65,25 +65,37 @@ impl Text {
         self.text.chars().count().max(1) as f64
     }
 
-    /// World point → unmirrored local text space (x along the text, y down).
-    fn to_local(&self, x: f64, y: f64) -> (f64, f64) {
-        let dx = x - f64::from(self.pos.x);
-        let dy = y - f64::from(self.pos.y);
-        let (sin, cos) = f64::from(self.angle).to_radians().sin_cos();
-        let (lx, ly) = TextLayout::unmap_offset(dx, dy, sin, cos);
-        if self.has_style(STYLE_MIRRORED) {
-            (-lx, ly)
-        } else {
-            (lx, ly)
+    pub fn is_mirrored(&self) -> bool {
+        self.has_style(STYLE_MIRRORED)
+    }
+
+    /// Where the characters go: from an offset along the text and down to one on the sheet, both
+    /// from the origin of the text. As in FidoCAD, the text turns and then is mirrored.
+    pub fn placement(&self) -> impl Fn(f32, f32) -> (f32, f32) {
+        let angle = (self.angle as f32).to_radians().sin_cos();
+        let mirrored = self.is_mirrored();
+        move |along, down| {
+            let (dx, dy) = turned(along, down, angle);
+            (if mirrored { -dx } else { dx }, dy)
         }
     }
 
-    /// World box around the local rectangle `[x0, y0, x1, y1]`.
+    /// Inverse of [`Self::placement`], from a point on the sheet.
+    fn to_local(&self, x: f64, y: f64) -> (f64, f64) {
+        let dx = x - f64::from(self.pos.x);
+        let dy = y - f64::from(self.pos.y);
+        let dx = if self.is_mirrored() { -dx } else { dx };
+        let (sin, cos) = f64::from(self.angle).to_radians().sin_cos();
+        (dx * cos - dy * sin, dx * sin + dy * cos)
+    }
+
+    /// Box on the sheet around the rectangle `[x0, y0, x1, y1]` of the space of
+    /// [`Self::to_local`].
     fn world_aabb(&self, [x0, y0, x1, y1]: [f32; 4]) -> Aabb {
-        let (sin, cos) = (self.angle as f32).to_radians().sin_cos();
+        let place = self.placement();
         let corners = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)];
-        Aabb::from_points(corners.map(|(lx, ly)| {
-            let (dx, dy) = TextLayout::map_offset(lx, ly, sin, cos);
+        Aabb::from_points(corners.map(|(along, down)| {
+            let (dx, dy) = place(along, down);
             Point::new(
                 (self.pos.x as f32 + dx).round() as i32,
                 (self.pos.y as f32 + dy).round() as i32,
@@ -119,21 +131,22 @@ impl Text {
             .unwrap_or_else(|| [0.0, 0.0, (self.columns() + shear) * wch, h])
     }
 
-    /// World box of the drawn characters, for marquee selection.
+    /// Box on the sheet of the drawn characters, for marquee selection.
     pub fn ink_aabb(&self) -> Aabb {
-        let [x0, y0, x1, y1] = self.ink_box().map(|v| v as f32);
-        if self.has_style(STYLE_MIRRORED) {
-            self.world_aabb([-x0, y0, -x1, y1])
-        } else {
-            self.world_aabb([x0, y0, x1, y1])
-        }
+        self.world_aabb(self.ink_box().map(|v| v as f32))
     }
 }
 
 impl Shape for Text {
+    /// The character cells, whatever the font.
     fn aabb(&self) -> Aabb {
-        let layout = TextLayout::from_params(self.sx, self.sy, self.angle, self.style, &self.text);
-        self.world_aabb([layout.x0, 0.0, layout.x1, layout.h])
+        let width = self.sx.max(1) as f32 * self.columns() as f32;
+        let slant = if self.has_style(STYLE_ITALIC) {
+            width * ITALIC_SHEAR
+        } else {
+            0.0
+        };
+        self.world_aabb([0.0, 0.0, width + slant, self.sy.max(1) as f32])
     }
 
     fn control_points(&self) -> Vec<Point> {
@@ -243,6 +256,10 @@ mod tests {
             ("0 4", (50, 200), (100, 220)),
             ("90 0", (100, 150), (120, 200)),
             ("180 0", (50, 180), (100, 200)),
+            // `CExtendedText::GetBoundingPoly`: turned, then mirrored.
+            ("90 4", (80, 150), (100, 200)),
+            ("180 4", (100, 180), (150, 200)),
+            ("270 4", (100, 200), (120, 250)),
         ] {
             let bb = text(&format!("TY 100 200 20 10 {angle_and_style} 0 * Hello")).aabb();
             let corners = [bb.min, bb.max].map(|p| (p.x, p.y));

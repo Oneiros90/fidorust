@@ -98,7 +98,7 @@ pub fn hit_test(
                 continue;
             }
             // The points inside a component are no handles of it.
-            let handle = near.filter(|_| parts.len() == 1);
+            let handle = near.filter(|_| !p.is_component());
             let has_ink = || {
                 let stroke = f64::from(defaults.stroke_width_for(part));
                 layers.color(part.layer())[3] == 255 && part.opaque_at_xy(x, y, stroke)

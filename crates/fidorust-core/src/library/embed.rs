@@ -3,7 +3,10 @@
 
 use std::collections::HashSet;
 
-use super::{component_full_name, ComponentDef, LibraryKind, LibrarySet, Renames, PROJECT_STEM};
+use super::{
+    component_full_name, ComponentDef, LibraryKind, LibrarySet, MissingComponents, Renames,
+    PROJECT_STEM,
+};
 use crate::document::Document;
 use crate::primitive::component_names;
 
@@ -15,15 +18,20 @@ pub fn placed_names<'a>(doc: &'a Document, libs: &'a LibrarySet) -> impl Iterato
     sheets.chain(defs).flat_map(|prims| component_names(prims))
 }
 
-/// Copy into the project library the user components called `names`, with those inside them.
+/// Copy into the project library the user components called `names`, with those inside them. The
+/// copies do not take the names of `missing` components.
 ///
 /// Returns the names of the copies, already given to what the project library contains. User
 /// libraries are not touched.
-pub fn embed_user_components<S: AsRef<str>>(libs: &mut LibrarySet, names: &[S]) -> Renames {
+pub fn embed_user_components(
+    libs: &mut LibrarySet,
+    names: &[String],
+    missing: &MissingComponents,
+) -> Renames {
     libs.ensure_project();
     let mut reachable = Reachable::default();
     for name in names {
-        reachable.follow(name.as_ref(), libs);
+        reachable.follow(name, libs);
     }
     let mut renames = Renames::default();
     let Some(project) = libs.project_mut() else {
@@ -32,8 +40,8 @@ pub fn embed_user_components<S: AsRef<str>>(libs: &mut LibrarySet, names: &[S]) 
     for UserComponent { def, names, .. } in reachable.found {
         let key = match project.find(&def.key) {
             Some(existing) if existing.is_copy_of(&def) => existing.key.clone(),
-            existing => {
-                let key = existing.map_or(def.key.clone(), |_| project.next_key());
+            _ => {
+                let key = project.key_for_copy(&def.key, missing);
                 project.components.push(ComponentDef {
                     key: key.clone(),
                     // Sections belong to one library: the copy starts outside those of this one.
@@ -114,6 +122,14 @@ mod tests {
         set
     }
 
+    /// Every other name is that of a component, or of a missing one.
+    fn embed(set: &mut LibrarySet, name: &str) -> Renames {
+        let defs = set.libraries.iter().flat_map(|lib| &lib.components);
+        let names = defs.flat_map(|def| component_names(&def.primitives));
+        let missing = MissingComponents::among(names, set);
+        embed_user_components(set, &[name.to_string()], &missing)
+    }
+
     fn project_components(set: &LibrarySet) -> Vec<(&str, Vec<&str>)> {
         let project: &Library = set.project().unwrap();
         let defs = project.components.iter();
@@ -124,14 +140,14 @@ mod tests {
     #[test]
     fn nested_components_come_along() {
         let mut set = libs("", "{S}\n[1 A]\nMC 0 0 0 0 Mine.2\n[2 B]\nLI 0 0 1 1 0");
-        let renames = embed_user_components(&mut set, &["mine.1"]);
+        let renames = embed(&mut set, "mine.1");
         assert_eq!(renames.get("Mine.1"), Some("project.1"));
         assert_eq!(
             project_components(&set),
             [("1", vec!["project.2"]), ("2", vec![])]
         );
         assert!(set.project().unwrap().sections.is_empty());
-        let renames = embed_user_components(&mut set, &["Mine.1"]);
+        let renames = embed(&mut set, "Mine.1");
         assert_eq!(project_components(&set).len(), 2, "the copies are there");
         assert_eq!(renames.get("Mine.2"), Some("project.2"));
     }
@@ -139,9 +155,17 @@ mod tests {
     #[test]
     fn taken_keys_are_replaced() {
         let mut set = libs("[1 Other]\nLI 0 0 9 9 0", "[1 A]\nLI 0 0 1 1 0");
-        let renames = embed_user_components(&mut set, &["Mine.1"]);
+        let renames = embed(&mut set, "Mine.1");
         assert_eq!(renames.get("Mine.1"), Some("project.C01"));
-        assert!(embed_user_components(&mut set, &["project.1"]).is_empty());
+        assert!(embed(&mut set, "project.1").is_empty());
+    }
+
+    #[test]
+    fn the_names_of_missing_components_are_not_for_the_copies() {
+        let mut set = libs("", "[C01 A]\nMC 0 0 0 0 project.c01\nMC 0 0 0 0 C02");
+        let renames = embed(&mut set, "Mine.C01");
+        assert_eq!(renames.get("Mine.C01"), Some("project.C03"));
+        assert!(set.lookup("project.C01").is_none());
     }
 
     #[test]
@@ -150,7 +174,7 @@ mod tests {
             "[1 A]\nMC 0 0 0 0 project.2\n[2 B]\nMC 0 0 0 0 project.1\nMC 0 0 0 0 Mine.1",
             "[1 C]\nMC 0 0 0 0 Mine.1",
         );
-        let renames = embed_user_components(&mut set, &["project.1"]);
+        let renames = embed(&mut set, "project.1");
         assert_eq!(renames.get("Mine.1"), Some("project.C01"));
         assert_eq!(
             project_components(&set)[1..],

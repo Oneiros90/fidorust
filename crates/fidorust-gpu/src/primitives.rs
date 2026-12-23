@@ -2,10 +2,9 @@
 
 use fidorust_core::consts::{CONNECTION_RADIUS, PIN_RADIUS};
 use fidorust_core::geom::bezier_point;
-use fidorust_core::primitive::{BEZIER_SEGMENTS_DRAW, ITALIC_SHEAR, STYLE_ITALIC, STYLE_MIRRORED};
+use fidorust_core::primitive::{BEZIER_SEGMENTS_DRAW, ITALIC_SHEAR, STYLE_ITALIC};
 use fidorust_core::{
     Bezier, LayerId, LayerSet, PadStyle, PcbPad, Point, Primitive, PrimitiveDefaults, Text,
-    TextLayout,
 };
 use lyon::tessellation::FillRule;
 
@@ -107,13 +106,10 @@ impl Scene {
         } else {
             0.0
         };
-        let mirrored = t.style & STYLE_MIRRORED != 0;
-        let (sin, cos) = (t.angle as f32).to_radians().sin_cos();
+        let place = t.placement();
         let [x0, y0] = xy(t.pos);
         self.text(&t.text, &t.font, advance, color, |x, down| {
-            let x = x + (1.0 - down) * shear;
-            let x = if mirrored { -x } else { x };
-            let (dx, dy) = TextLayout::map_offset(x, down * height, sin, cos);
+            let (dx, dy) = place(x + (1.0 - down) * shear, down * height);
             [x0 + dx, y0 + dy]
         });
     }

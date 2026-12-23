@@ -73,7 +73,8 @@ fn styled_texts() {
     let styled = |angle, style| export(&format!("TY 0 0 10 6 {angle} {style} 0 * abc\n"));
     assert!(styled(0, 1).contains(r#"font-weight="bold""#));
     assert!(styled(0, 2).contains(r#"font-style="italic""#));
-    assert!(styled(30, 4).contains("rotate(-30) scale(-1,1)"));
+    assert!(styled(30, 0).contains(r#"rotate(-30)""#));
+    assert!(styled(30, 4).contains("rotate(30) scale(-1,1)"));
     assert_eq!(styled(0, 0).matches("<line").count(), 0);
     assert_eq!(styled(0, 8).matches("<line").count(), 1, "underlined");
 }

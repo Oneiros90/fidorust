@@ -55,8 +55,9 @@ impl Document {
     }
 
     pub fn remove_common_node_keys(&mut self, names: &[String]) {
+        let is_removed = |key: &String| names.iter().any(|name| name.eq_ignore_ascii_case(key));
         for group in &mut self.common_node_groups {
-            group.retain(|key| !names.contains(key));
+            group.retain(|key| !is_removed(key));
         }
         self.common_node_groups.retain(|group| !group.is_empty());
     }

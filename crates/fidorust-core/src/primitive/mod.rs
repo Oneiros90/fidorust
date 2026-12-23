@@ -13,7 +13,6 @@ mod poly;
 mod rect;
 mod shape;
 mod text;
-mod text_layout;
 
 pub use bezier::Bezier;
 pub(crate) use component::macro_code;
@@ -29,7 +28,6 @@ pub use poly::Poly;
 pub use rect::{PcbBoard, Rect};
 pub use shape::Shape;
 pub use text::{Text, ITALIC_SHEAR, STYLE_BOLD, STYLE_ITALIC, STYLE_MIRRORED, STYLE_UNDERLINE};
-pub use text_layout::TextLayout;
 
 use crate::geom::{Aabb, Point, Transform};
 use crate::layers::LayerId;
@@ -275,41 +273,46 @@ impl Primitive {
     /// Place a primitive of a component definition where `xf` puts the component.
     pub fn apply_transform(&mut self, xf: Transform) {
         self.transform(|p| xf.apply(p, COMPONENT_ORIGIN));
-        match self {
-            Self::Component(c) => {
-                c.rotations = (c.rotations + xf.rotations) % 4;
-                c.mirrored ^= xf.mirrored;
-            }
-            Self::Text(t) => {
-                // Text angles are counterclockwise, component rotations clockwise.
-                t.angle = (t.angle - 90 * i32::from(xf.rotations)).rem_euclid(360);
-                if xf.mirrored {
-                    t.style ^= STYLE_MIRRORED;
-                }
-            }
-            Self::PcbPad(pad) if xf.rotations % 2 == 1 => {
-                std::mem::swap(&mut pad.dx, &mut pad.dy);
-            }
-            _ => {}
+        self.turn(xf.rotations);
+        if xf.mirrored {
+            self.flip();
         }
     }
 
     /// Quarter turn around `pivot`, counterclockwise on the screen.
     pub(crate) fn rotate_ccw(&mut self, pivot: Point) {
         self.transform(|p| p.rotated_ccw(pivot));
-        match self {
-            // Three clockwise turns.
-            Self::Component(c) => c.rotations = (c.rotations + 3) % 4,
-            Self::Text(t) => t.angle = (t.angle + 90).rem_euclid(360),
-            // Pads stay axis-aligned.
-            Self::PcbPad(pad) => std::mem::swap(&mut pad.dx, &mut pad.dy),
-            _ => {}
-        }
+        self.turn(3);
     }
 
     /// Mirror across the vertical line at `axis_x`.
     pub(crate) fn mirror(&mut self, axis_x: i32) {
         self.transform(|p| p.mirrored(axis_x));
+        self.flip();
+    }
+
+    /// The part of clockwise quarter turns that is not in the control points. Components and texts
+    /// turn first and are mirrored last, so the mirrored ones count the turns the other way.
+    fn turn(&mut self, clockwise: u8) {
+        let turns = i32::from(clockwise);
+        match self {
+            Self::Component(c) => {
+                let turns = if c.mirrored { -turns } else { turns };
+                c.rotations = (i32::from(c.rotations) + turns).rem_euclid(4) as u8;
+            }
+            Self::Text(t) => {
+                // Angles are counterclockwise.
+                let turns = if t.is_mirrored() { turns } else { -turns };
+                t.angle = (t.angle + 90 * turns).rem_euclid(360);
+            }
+            // Pads stay axis-aligned.
+            Self::PcbPad(pad) if clockwise % 2 == 1 => std::mem::swap(&mut pad.dx, &mut pad.dy),
+            _ => {}
+        }
+    }
+
+    /// The part of a mirror that is not in the control points.
+    fn flip(&mut self) {
         match self {
             Self::Component(c) => c.mirrored ^= true,
             Self::Text(t) => t.style ^= STYLE_MIRRORED,
@@ -399,10 +402,15 @@ mod tests {
         assert_eq!(place(text, 1, false), "TY 100 110 4 2 90 1 1 * +");
         assert_eq!(place(text, 3, false), "TY 100 90 4 2 270 1 1 * +");
         assert_eq!(place(text, 0, true), "TY 90 100 4 2 180 5 1 * +");
+        let mirrored = "TY 110 100 4 2 180 4 1 * +";
+        assert_eq!(place(mirrored, 1, false), "TY 100 110 4 2 270 4 1 * +");
         let pad = "PA 110 100 18 12 8 0 1";
         assert_eq!(place(pad, 1, false), "PA 100 110 12 18 8 0 1");
         assert_eq!(place(pad, 2, false), "PA 90 100 18 12 8 0 1");
         let nested = "MC 110 100 3 0 080";
         assert_eq!(place(nested, 2, true), "MC 110 100 1 1 080");
+        let mirrored = "MC 110 100 3 1 080";
+        assert_eq!(place(mirrored, 1, false), "MC 100 110 2 1 080");
+        assert_eq!(place(mirrored, 1, true), "MC 100 110 2 0 080");
     }
 }

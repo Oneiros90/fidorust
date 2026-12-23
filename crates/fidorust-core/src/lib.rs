@@ -32,7 +32,7 @@ pub use layers::{ExportLayerOverlay, LayerId, LayerSet, MAX_LAYERS};
 pub use library::{ComponentDef, Library, LibraryKind, LibrarySet, PROJECT_STEM};
 pub use primitive::{
     Bezier, ComponentRef, Connection, Ellipse, Line, PadAccess, PadStyle, PcbBoard, PcbPad,
-    PcbTrack, Pin, Poly, Primitive, Rect, Text, TextLayout, DEFAULT_FONT,
+    PcbTrack, Pin, Poly, Primitive, Rect, Text, DEFAULT_FONT,
 };
 pub use properties::{PropFormField, PropPatch};
 

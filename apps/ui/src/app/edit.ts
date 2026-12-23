@@ -45,7 +45,9 @@ export class Edit {
 
 	paste = async () => {
 		const text = await navigator.clipboard.readText();
-		if (looksLikeFcd(text)) this.app.engine?.mutate((wasm) => wasm.paste_selection(text));
+		if (!looksLikeFcd(text)) return;
+		const pasted = this.app.engine?.mutate((wasm) => wasm.paste_selection(text));
+		if (pasted === false) this.app.library.warnAboutNesting();
 	};
 
 	/** Edit the label of what is selected, creating it when there is none. */
