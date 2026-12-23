@@ -60,10 +60,12 @@ impl Editor {
         expand_component(def, transform, &self.libs)
     }
 
-    /// Start an undo step that puts the components called `names` on the sheet. Those of the
-    /// user libraries are copied into the project library, and are to be called as returned.
+    /// Start an undo step that puts the components called `names` on the canvas. Those of the
+    /// user libraries are copied into the project library, and are to be called as returned,
+    /// unless they go inside another user component.
     fn push_undo_embedding(&mut self, names: &[String]) -> Renames {
-        if !names.iter().any(|name| self.libs.is_user_component(name)) {
+        let is_user_component = |name: &String| self.libs.is_user_component(name);
+        if self.is_editing_user_component() || !names.iter().any(is_user_component) {
             self.push_undo();
             return Renames::default();
         }

@@ -6,7 +6,8 @@ use crate::editor::history::{History, ProjectSnap};
 use crate::editor::panes::Panes;
 use crate::editor::{Editor, Tool};
 use crate::layers::LayerId;
-use crate::primitive::Primitive;
+use crate::library::PROJECT_STEM;
+use crate::primitive::{component_names, Primitive};
 
 /// The definition that takes the place of the project on the canvas.
 #[derive(Clone, Debug)]
@@ -94,6 +95,7 @@ impl Editor {
             return false;
         };
         let primitives = std::mem::take(&mut self.doc.primitives);
+        let names: Vec<String> = component_names(&primitives).map(str::to_string).collect();
         let layers = std::mem::take(&mut self.doc.layers);
         let layer = self.layer;
         let (stem, key) = (session.edited.stem.clone(), session.edited.key.clone());
@@ -107,6 +109,10 @@ impl Editor {
             return false;
         };
         def.primitives = primitives;
+        if stem.eq_ignore_ascii_case(PROJECT_STEM) {
+            // It may have been in a user library when the edit began.
+            self.embed_user_components(&names);
+        }
         self.bump_libs_rev();
         true
     }

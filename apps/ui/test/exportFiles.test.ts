@@ -116,12 +116,33 @@ test('the shapes of an EMF file', () => {
 });
 
 test('the text of an EMF file', () => {
-	const records = emfRecords(svgToEmf(svg(TEXT), 1, null));
+	const upright = TEXT.replace(' scale(-1,1)', '');
+	const records = emfRecords(svgToEmf(svg(upright), 1, null));
+	assert.ok(!records.some(({ type }) => type === 36), 'nothing to mirror');
+	const font = records.find(({ type }) => type === 82)!;
+	assert.equal(font.fields[3], 900, 'tenths of a degree, counterclockwise');
 	const { fields } = records.find(({ type }) => type === 84)!;
-	// Position on the page, then how many characters.
-	assert.deepEqual([...fields.slice(7, 10)], [20, 20, 3]);
+	// Graphics mode, position on the page, then how many characters.
+	assert.deepEqual([fields[4], ...fields.slice(7, 10)], [1, 20, 20, 3]);
 	const chars = new Uint16Array(fields.slice(-2).buffer);
 	assert.equal(String.fromCharCode(...chars.slice(0, 3)), 'R&D');
+});
+
+test('a mirrored text of an EMF file', () => {
+	const records = emfRecords(svgToEmf(svg(TEXT), 1, null));
+	const at = records.findIndex(({ type }) => type === 36);
+	const around = records.slice(at - 1, at + 3).map(({ type }) => type);
+	assert.deepEqual(around, [33, 36, 84, 34], 'the transform is only for the text');
+	const matrix = [...new Float32Array(records[at].fields.slice(0, 6).buffer)];
+	// It is written downwards, with the feet of the characters on the right.
+	assert.deepEqual(
+		matrix.map(Math.round).map((n) => n + 0),
+		[0, 1, 1, 0, 20, 20]
+	);
+	const text = records[at + 1].fields;
+	assert.deepEqual([text[4], text[7], text[8]], [2, 0, 0], 'advanced mode, at the origin');
+	const font = records.find(({ type }) => type === 82)!;
+	assert.equal(font.fields[3], 0, 'the transform turns it');
 });
 
 test('pixels of a PNG', () => {

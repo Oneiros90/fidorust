@@ -16,6 +16,9 @@ const Record = {
 	SETPOLYFILLMODE: 19,
 	SETTEXTALIGN: 22,
 	SETTEXTCOLOR: 24,
+	SAVEDC: 33,
+	RESTOREDC: 34,
+	MODIFYWORLDTRANSFORM: 36,
 	SELECTOBJECT: 37,
 	CREATEPEN: 38,
 	CREATEBRUSHINDIRECT: 39,
@@ -33,7 +36,12 @@ const HEADER_BYTES = 88;
 const TRANSPARENT = 1;
 const WINDING = 2;
 const DEFAULT_CHARSET = 1;
+/** How texts are drawn: only the advanced mode can mirror them. */
 const COMPATIBLE = 1;
+const ADVANCED = 2;
+/** The transform comes before the one that places the picture on the page. */
+const LEFT_MULTIPLY = 2;
+const LAST_SAVED = -1;
 
 /** Slots of the objects in use. There is never more than one of each. */
 const BRUSH = 1;
@@ -60,6 +68,11 @@ function pack16(values: number[]): number[] {
 	const packed: number[] = [];
 	for (let i = 0; i < values.length; i += 2) packed.push(values[i] | ((values[i + 1] ?? 0) << 16));
 	return packed;
+}
+
+/** The bits of 32-bit floating point numbers. */
+function floatBits(values: number[]): Uint32Array {
+	return new Uint32Array(Float32Array.from(values).buffer);
 }
 
 /** Every record is made of 32-bit values: its type, its length in bytes, and its fields. */
@@ -190,11 +203,21 @@ class Metafile {
 		});
 	}
 
+	/** Draw with the axis of a mirrored text turned and flipped, and its position as the origin. */
+	#mirrored({ at, angle }: SvgText, draw: () => void) {
+		const radians = (angle * Math.PI) / 180;
+		const [cos, sin] = [Math.cos(radians), Math.sin(radians)];
+		const matrix = floatBits([-cos, -sin, -sin, cos, ...this.#place(at)]);
+		this.#record(Record.SAVEDC, []);
+		this.#record(Record.MODIFYWORLDTRANSFORM, [...matrix, LEFT_MULTIPLY]);
+		draw();
+		this.#record(Record.RESTOREDC, [LAST_SAVED]);
+	}
+
 	#text(text: SvgText) {
-		const [x, y] = this.#place(text.at);
 		const height = Math.max(1, this.#size(text.fontSize));
 		const width = Math.max(1, this.#size(text.textLength));
-		const turn = Math.round(-text.angle * 10);
+		const turn = text.mirrored ? 0 : Math.round(-text.angle * 10);
 		const face = Array.from({ length: FACE_CHARS }, (_, i) =>
 			i < FACE_CHARS - 1 ? text.fontFamily.charCodeAt(i) || 0 : 0
 		);
@@ -209,14 +232,17 @@ class Metafile {
 		this.#record(Record.SETTEXTALIGN, [0]);
 		this.#record(Record.SETTEXTCOLOR, [colorRef(text.fill)]);
 		const chars = Array.from({ length: text.content.length }, (_, i) => text.content.charCodeAt(i));
-		this.#record(Record.EXTTEXTOUTW, [
-			...[x, y, x + width, y + height],
-			...[COMPATIBLE, 0, 0],
-			...[x, y, chars.length, TEXT_OFFSET],
-			// No clipping, and the spacing of the font.
-			...[0, 0, 0, 0, 0, 0],
-			...pack16(chars)
-		]);
+		const write = ([x, y]: Point, mode: number) =>
+			this.#record(Record.EXTTEXTOUTW, [
+				...[x, y, x + width, y + height],
+				...[mode, 0, 0],
+				...[x, y, chars.length, TEXT_OFFSET],
+				// No clipping, and the spacing of the font.
+				...[0, 0, 0, 0, 0, 0],
+				...pack16(chars)
+			]);
+		if (text.mirrored) this.#mirrored(text, () => write([0, 0], ADVANCED));
+		else write(this.#place(text.at), COMPATIBLE);
 		this.#select(SYSTEM_FONT);
 		this.#record(Record.DELETEOBJECT, [FONT]);
 	}

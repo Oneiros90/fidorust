@@ -35,6 +35,13 @@ impl Editor {
         (lib.kind == LibraryKind::Local).then_some(lib)
     }
 
+    /// The canvas then belongs to a user library: what is put on it does not go through the
+    /// project library, which other projects do not have.
+    pub(super) fn is_editing_user_component(&self) -> bool {
+        self.editing_component()
+            .is_some_and(|(stem, _)| self.user_library(stem).is_some())
+    }
+
     /// Replace every user library.
     pub fn load_user_libraries(&mut self, libs: Vec<Library>) {
         self.libs.clear_user_libraries();
@@ -160,9 +167,7 @@ impl Editor {
 
     /// Like [`Self::local_component_uses_nonzero_layers`], for the definition being edited.
     pub fn editing_local_component_uses_nonzero_layers(&self) -> bool {
-        self.editing_component()
-            .is_some_and(|(stem, _)| self.user_library(stem).is_some())
-            && use_other_layers(&self.doc.primitives)
+        self.is_editing_user_component() && use_other_layers(&self.doc.primitives)
     }
 
     /// Names on each sheet that no library has, with the number of instances.

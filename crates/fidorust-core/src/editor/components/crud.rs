@@ -28,6 +28,7 @@ impl Editor {
             LibraryKind::Builtin => return None,
             kind => kind == LibraryKind::Local,
         };
+        let is_editing_user_component = self.is_editing_user_component();
         let bb = self.doc.aabb_at(&self.view.selected, &self.libs);
         if bb.is_empty() {
             return None;
@@ -45,10 +46,12 @@ impl Editor {
 
         let lib = self.libs.library_mut(stem)?;
         let name = component_full_name(stem, &key);
-        let to_embed: Vec<String> = if is_user_library {
-            vec![name.clone()]
-        } else {
+        let to_embed: Vec<String> = if !is_user_library {
             component_names(&primitives).map(str::to_string).collect()
+        } else if is_editing_user_component {
+            Vec::new()
+        } else {
+            vec![name.clone()]
         };
         lib.components.push(ComponentDef {
             key: key.clone(),

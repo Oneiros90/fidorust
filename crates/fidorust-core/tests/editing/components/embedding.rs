@@ -115,3 +115,45 @@ fn a_component_edited_from_an_instance_is_copied_first() {
     assert!(ed.cancel_component_edit());
     assert_eq!(drawn(&ed), ["MC 10 10 0 0 project.C01"]);
 }
+
+/// Other projects have the library, but not the copies in this one.
+#[test]
+fn inside_a_user_component_the_others_are_not_copied() {
+    let mut ed = open_with_user_library("", &format!("{NESTED}{BOX}"));
+    assert!(ed.enter_component_edit("Mine", "C01"));
+    ed.drop_component("Mine.DOT", Point::new(110, 100));
+    ed.paste_primitives("[FIDOCAD]\nMC 120 100 0 0 Mine.PAR\n")
+        .unwrap();
+    // The one just pasted is selected.
+    let made = ed.create_component_from_selection("Mine", "New").unwrap();
+    assert!(ed.save_component_edit());
+    let inside = definition(&ed, "Mine", "C01");
+    assert_eq!(inside[1], "MC 110 100 0 0 Mine.DOT");
+    assert!(
+        inside[2].contains(&format!(" Mine.{} ", made.1)),
+        "{inside:?}"
+    );
+    assert_eq!(
+        definition(&ed, "Mine", &made.1),
+        ["MC 100 102 0 0 Mine.PAR"]
+    );
+    assert!(keys(&ed, "project").is_empty());
+
+    ed.drop_component("Mine.C01", Point::new(10, 10));
+    assert!(!saved(&ed).contains("Mine."), "the drawing has it all");
+    assert!(ed.unresolved_components().is_empty());
+}
+
+#[test]
+fn a_user_component_moved_to_the_project_during_its_edit_brings_what_it_has_inside() {
+    let mut ed = open_with_user_library("", &format!("{NESTED}{BOX}"));
+    assert!(ed.enter_component_edit("Mine", "C01"));
+    ed.drop_component("Mine.DOT", Point::new(110, 100));
+    ed.move_components(&[("Mine".into(), "C01".into())], "project", "");
+    assert!(ed.save_component_edit());
+    assert_eq!(
+        definition(&ed, "project", "C01")[1],
+        "MC 110 100 0 0 project.DOT"
+    );
+    assert_eq!(keys(&ed, "project"), ["C01", "DOT"]);
+}
