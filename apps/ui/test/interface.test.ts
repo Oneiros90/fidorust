@@ -14,6 +14,7 @@ import { commonNodeActionLabel, en, it, joinList, selectSameLabel } from '../src
 import { parsePropForm, parsePropValue, toPatch, type PropFormField } from '../src/lib/propForm';
 import { fullName, sameComponent, searchComponents, sortComponents } from '../src/library/catalog';
 import { besideButton, keepInside } from '../src/menus/placement';
+import { safeTriangle } from '../src/menus/safeTriangle';
 import { PURCHASE_URL } from '../src/pro/license';
 import capabilities from '../src-tauri/capabilities/default.json';
 
@@ -77,6 +78,14 @@ test('menus open on the other side when only there they fit', () => {
 	assert.deepEqual(open(900, 100, 'right'), { left: 700, top: 100 });
 	assert.deepEqual(open(300, 100, 'left'), { left: 100, top: 100 });
 	assert.deepEqual(open(100, 100, 'left'), { left: 150, top: 100 });
+});
+
+test('the way to a submenu is safe on the side where it is', () => {
+	const menu = { left: 300, top: 100, right: 500, bottom: 400 };
+	const from = (x: number, y: number) => safeTriangle({ x, y }, menu);
+	assert.equal(from(200, 110), 'polygon(200px 110px, 300px 100px, 300px 400px)');
+	assert.equal(from(600, 110), 'polygon(600px 110px, 500px 100px, 500px 400px)');
+	assert.equal(from(400, 50), null, 'it is right below');
 });
 
 test('only later versions are updates', () => {

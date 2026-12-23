@@ -7,7 +7,7 @@ export type MenuSide = 'left' | 'right' | 'below';
 
 type Size = { width: number; height: number };
 type Position = { left: number; top: number };
-type Box = Position & { right: number; bottom: number };
+export type Box = Position & { right: number; bottom: number };
 
 /** The position closest to `wanted`. A menu larger than the window starts at its first edge. */
 export function keepInside({ left, top }: Position, menu: Size, view: Size): Position {

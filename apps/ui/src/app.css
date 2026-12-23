@@ -136,7 +136,7 @@ body.lib-dragging * {
 	max-width: calc(100vw - 16px);
 	max-height: calc(100vh - 16px);
 	padding: 6px;
-	overflow-y: auto;
+	overflow: hidden auto;
 	overscroll-behavior: contain;
 	background: var(--bg-menu);
 	border: 1px solid var(--border);
@@ -161,6 +161,7 @@ body.lib-dragging * {
 .menu-item > .label {
 	flex: 1;
 	min-width: 0;
+	overflow-wrap: break-word;
 }
 
 .dialog-text {

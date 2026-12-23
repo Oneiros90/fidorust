@@ -2,6 +2,7 @@
 	import type { Snippet } from 'svelte';
 	import ProBadge from '../pro/ProBadge.svelte';
 	import { besidePreviousButton, type MenuSide } from './placement';
+	import { keepOpenOnTheWay } from './safeTriangle';
 
 	let {
 		label,
@@ -17,10 +18,20 @@
 		pro?: boolean;
 		children: Snippet;
 	} = $props();
+
+	/** With the focus, a clicked item would keep its menu open next to those of the others. */
+	const leaveFocus = (e: MouseEvent) => e.preventDefault();
 </script>
 
-<div class={['submenu', { enabled: !disabled }]}>
-	<button type="button" class="menu-item" role="menuitem" aria-haspopup="menu" {disabled}>
+<div class={['submenu', { enabled: !disabled }]} {@attach !disabled && keepOpenOnTheWay}>
+	<button
+		type="button"
+		class="menu-item"
+		role="menuitem"
+		aria-haspopup="menu"
+		{disabled}
+		onmousedown={leaveFocus}
+	>
 		<span class="label">{label}</span>
 		{#if pro}
 			<ProBadge />
