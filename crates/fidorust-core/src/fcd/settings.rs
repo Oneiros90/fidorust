@@ -18,17 +18,23 @@ pub fn parse_ld_line(line: &str) -> Option<LayerInfo> {
     let channel = |i: usize| args.i32(i).map(|v| COLOR.clamp(v) as u8);
     let (r, g, b) = (channel(0)?, channel(1)?, channel(2)?);
     let show = args.i32(3)? != 0;
-    let alpha = args.i32(4).and_then(|a| u8::try_from(a).ok());
+    let alpha = alpha_at(&args, 4);
     let name_at = if alpha.is_some() { 5 } else { 4 };
     let alpha = alpha.unwrap_or(255);
     Some(LayerInfo::new(args.text(name_at), [r, g, b, alpha], show))
 }
 
+fn alpha_at(args: &Args, i: usize) -> Option<u8> {
+    args.i32(i).and_then(|a| u8::try_from(a).ok())
+}
+
 pub fn push_ld_line(out: &mut String, layer: &LayerInfo) {
     let [r, g, b, alpha] = layer.color.map(i32::from);
+    // A name like `2 copper` would lose its number, read as the alpha that is not there.
+    let is_ambiguous = alpha_at(&Args::new(&layer.name), 0).is_some();
     out.push_str("LD");
     push_numbers(out, [r, g, b, i32::from(layer.show)]);
-    push_numbers(out, (alpha != 255).then_some(alpha));
+    push_numbers(out, (alpha != 255 || is_ambiguous).then_some(alpha));
     out.push(' ');
     out.push_str(&layer.name);
     out.push_str(EOL);
@@ -191,6 +197,22 @@ mod tests {
             assert_eq!(parse_ld_line(line.trim_end()), Some(layer));
         }
         assert!(parse_ld_line("LD 1 2 3").is_none());
+    }
+
+    #[test]
+    fn names_that_begin_with_a_number_are_kept() {
+        for (name, expected) in [
+            ("2 copper", "LD 1 2 3 1 255 2 copper\r\n"),
+            ("255", "LD 1 2 3 1 255 255\r\n"),
+            ("256 copper", "LD 1 2 3 1 256 copper\r\n"),
+            ("2nd copper", "LD 1 2 3 1 2nd copper\r\n"),
+        ] {
+            let layer = LayerInfo::new(name, [1, 2, 3, 255], true);
+            let mut line = String::new();
+            push_ld_line(&mut line, &layer);
+            assert_eq!(line, expected);
+            assert_eq!(parse_ld_line(line.trim_end()), Some(layer));
+        }
     }
 
     #[test]

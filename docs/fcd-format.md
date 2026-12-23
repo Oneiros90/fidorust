@@ -57,7 +57,7 @@ Coordinates are whole numbers. One unit is 127 µm (5 mils), `x` grows to the ri
 | `LI x1 y1 x2 y2 [layer]` | Line |
 | `RV` / `RP` `x1 y1 x2 y2 [layer]` | Rectangle, by two opposite corners |
 | `EV` / `EP` `x1 y1 x2 y2 [layer]` | Ellipse, by two opposite corners of the box around it |
-| `PV` / `PP` `x1 y1 x2 y2 … [layer]` | Polygon |
+| `PV` / `PP` `x1 y1 x2 y2 … [layer]` | Polygon, with any number of points. The original FidoCAD reads up to 10 |
 | `BE x1 y1 x2 y2 x3 y3 x4 y4 [layer]` | Bézier curve: start, two control points, end |
 | `SA x y [layer]` | Connection: the dot where wires join |
 | `PN x y [layer]` ★ | Pin: a point where wires can connect |
@@ -101,7 +101,7 @@ LB 1
 LD <red> <green> <blue> <visible> [alpha] <name>
 ```
 
-A layer is a transparent sheet that has a name and a colour. The first `LD` line is layer 0, drawn below the others, and there can be 256. Colours go from 0 to 255, `visible` is 1 or 0. `alpha` goes from 0 to 255 too, and is only written when the layer is not opaque.
+A layer is a transparent sheet that has a name and a colour. The first `LD` line is layer 0, drawn below the others, and there can be 256. Colours go from 0 to 255, `visible` is 1 or 0. `alpha` goes from 0 to 255 too. It is only written when the layer is not opaque, or when the name begins with a number up to 255, which would be taken for it: `LD 0 0 192 1 255 2 copper`.
 
 ```text
 [FIDOCAD Dual rail]
@@ -207,7 +207,7 @@ LI 100 100 120 100
 {Empty section}
 ```
 
-`[key name]` opens a component, whose origin is the point 100, 100. `{name}` opens a section: a component belongs to the last one above it, so those outside every section come first.
+`[key name]` opens a component, whose origin is the point 100, 100. The key has no spaces, dots or brackets; the name can have them, as in `[C03 Relay [5V]]`. `{name}` opens a section: a component belongs to the last one above it, so those outside every section come first.
 
 - **Built-in libraries** come with FidoRust, and drawings refer to them.
 - **User libraries** are created in the app or imported from `.fcl` files. They stay on the device: placing one of their components copies it into the project library, together with the ones it is made of.

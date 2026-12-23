@@ -39,6 +39,21 @@ impl Document {
         }
     }
 
+    /// `new_name` tells the names that change.
+    pub(super) fn rename_common_node_keys<'a>(
+        &mut self,
+        new_name: impl Fn(&str) -> Option<&'a str>,
+    ) {
+        for mut group in std::mem::take(&mut self.common_node_groups) {
+            for key in &mut group {
+                if let Some(name) = new_name(key) {
+                    *key = name.to_string();
+                }
+            }
+            self.merge_common_node_keys(&group);
+        }
+    }
+
     pub fn remove_common_node_keys(&mut self, names: &[String]) {
         for group in &mut self.common_node_groups {
             group.retain(|key| !names.contains(key));
@@ -83,6 +98,13 @@ mod tests {
         assert_eq!(d.common_node_group_of(&keys("a c")), None);
         assert_eq!(d.common_node_group_of(&keys("q")), None);
         assert_eq!(d.common_node_group_of(&[]), None);
+    }
+
+    #[test]
+    fn renamed_keys_keep_their_node() {
+        let mut d = doc(&["a b", "c", "z"]);
+        d.rename_common_node_keys(|key| (key == "b" || key == "c").then_some("x"));
+        assert_eq!(d.common_node_groups, doc(&["a x", "z"]).common_node_groups);
     }
 
     #[test]

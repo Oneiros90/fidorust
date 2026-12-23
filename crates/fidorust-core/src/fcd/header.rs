@@ -53,7 +53,8 @@ fn is_section_header(line: &str) -> bool {
     }
 }
 
-fn bracketed(line: &str) -> Option<&str> {
+/// What is inside the brackets of a `[…]` line, other brackets included.
+pub fn bracketed(line: &str) -> Option<&str> {
     line.strip_prefix('[')?.strip_suffix(']')
 }
 

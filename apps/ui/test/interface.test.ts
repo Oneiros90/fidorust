@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { layerName } from '../src/app/layers';
 import { hasDefaults, TOOL_GROUPS, TOOL_LABELS, TOOLS_WITH_DEFAULTS } from '../src/app/tools';
 import type { LibraryEntry } from '../src/app/engineTypes';
-import { isNewerVersion, parseRelease } from '../src/desktop/updates';
+import {
+	isNewerVersion,
+	LATEST_RELEASE_URL,
+	NEW_ISSUE_URL,
+	parseRelease
+} from '../src/desktop/updates';
 import { commonNodeActionLabel, en, it, joinList, selectSameLabel } from '../src/i18n';
 import { parsePropForm, parsePropValue, toPatch, type PropFormField } from '../src/lib/propForm';
 import { fullName, sameComponent, searchComponents, sortComponents } from '../src/library/catalog';
 import { besideButton, keepInside } from '../src/menus/placement';
+import { PURCHASE_URL } from '../src/pro/license';
+import capabilities from '../src-tauri/capabilities/default.json';
 
 test('translations have the same placeholders', () => {
 	assert.deepEqual(Object.keys(it).sort(), Object.keys(en).sort());
@@ -84,6 +92,28 @@ test('releases are only those of the project', () => {
 	const other = url.replace('Oneiros90', 'someone');
 	assert.equal(parseRelease({ tag_name: 'v1.0.0', html_url: other }), null);
 	assert.equal(parseRelease({ tag_name: 'v1.0.0' }), null);
+});
+
+test('the desktop app may open every page that the interface links to', () => {
+	const files = readdirSync('src', { recursive: true, encoding: 'utf8' });
+	const sources = files.filter((name) => /\.(ts|svelte)$/.test(name));
+	const links = sources.flatMap((name) =>
+		Array.from(
+			readFileSync(`src/${name}`, 'utf8').matchAll(/(?:href="|\burl: ')(https:[^"']+)/g),
+			([, url]) => url
+		)
+	);
+	assert.ok(links.length > 5);
+	const allowed = capabilities.permissions.flatMap((permission) =>
+		typeof permission === 'object' ? permission.allow.map(({ url }) => url) : []
+	);
+	const release = 'https://github.com/Oneiros90/fidorust/releases/tag/v1.0.0';
+	for (const link of [...links, LATEST_RELEASE_URL, NEW_ISSUE_URL, PURCHASE_URL, release]) {
+		const { href } = new URL(link);
+		const accepts = (url: string) =>
+			url.endsWith('*') ? href.startsWith(url.slice(0, -1)) : href === url;
+		assert.ok(allowed.some(accepts), href);
+	}
 });
 
 const LIBRARIES: LibraryEntry[] = [

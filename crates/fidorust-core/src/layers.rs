@@ -1,5 +1,7 @@
 //! Drawing layers stored in the document (`.fcd` `LD` lines).
 
+use std::collections::HashSet;
+
 use crate::library::{max_used_layer_index, LibrarySet};
 use crate::primitive::Primitive;
 use crate::reorder;
@@ -173,6 +175,32 @@ impl LayerSet {
         self.ensure_len(max_used_layer_index(prims, libs) + 1);
     }
 
+    /// Take in the layers of `other` that are `used`, unless one with the same name is already
+    /// here. Returns where each layer of `other` is now.
+    pub(crate) fn merge(&mut self, other: &LayerSet, used: &HashSet<LayerId>) -> Vec<LayerId> {
+        let mut free: Vec<usize> = (0..self.len()).collect();
+        let mut places = Vec::with_capacity(other.len());
+        for (i, layer) in other.iter().enumerate() {
+            let is_same = |at: &usize| self.layers[*at].name.eq_ignore_ascii_case(&layer.name);
+            // Names can repeat: the same position comes first.
+            let here = free.contains(&i) && is_same(&i);
+            let same = here
+                .then_some(i)
+                .or_else(|| free.iter().copied().find(is_same));
+            let place = if let Some(at) = same {
+                free.retain(|&other| other != at);
+                at
+            } else if used.contains(&LayerId(i as u8)) && self.len() < MAX_LAYERS {
+                self.layers.push(layer.clone());
+                self.len() - 1
+            } else {
+                0
+            };
+            places.push(LayerId(place as u8));
+        }
+        places
+    }
+
     pub(crate) fn add(&mut self) -> Option<LayerId> {
         let i = self.layers.len();
         if i >= MAX_LAYERS {
@@ -241,6 +269,35 @@ mod tests {
         layers.ensure_len(MAX_LAYERS + 5);
         assert_eq!(layers.last_id(), LayerId(255));
         assert_eq!(layers.add(), None);
+    }
+
+    #[test]
+    fn merged_layers_are_matched_by_name() {
+        let set = |names: &[&str]| {
+            let layers = names.iter().map(|&name| LayerInfo::new(name, [9; 4], true));
+            LayerSet::from_vec(layers.collect())
+        };
+        let merge = |ours: &[&str], theirs: &[&str], used: &[u8]| {
+            let mut layers = set(ours);
+            let used = used.iter().map(|&i| LayerId(i)).collect();
+            let places = layers.merge(&set(theirs), &used);
+            let names: Vec<String> = layers.iter().map(|l| l.name.clone()).collect();
+            (
+                places.iter().map(|id| id.0).collect::<Vec<_>>(),
+                names.join(" "),
+            )
+        };
+        assert_eq!(
+            merge(&["a", "b"], &["B", "c", "d", "a"], &[0, 1]),
+            (vec![1, 2, 0, 0], "a b c".into()),
+            "the unused ones stay out"
+        );
+        assert_eq!(
+            merge(&["a", "x", "x"], &["a", "x", "x", "x"], &[1, 2, 3]),
+            (vec![0, 1, 2, 3], "a x x x".into())
+        );
+        let full = vec!["a"; MAX_LAYERS];
+        assert_eq!(merge(&full, &["b"], &[0]).0, [0]);
     }
 
     #[test]

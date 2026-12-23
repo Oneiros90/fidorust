@@ -63,3 +63,12 @@ fn the_menu_shows_short_names() {
     assert_eq!(ed.selected_common_node_names(), ["GND", "PE", "045"]);
     assert_eq!(ed.selected_component_count(), 3);
 }
+
+#[test]
+fn renamed_components_stay_in_their_node() {
+    let mut ed = open(
+        "CN 045 | project.C01\nMC 0 0 0 0 project.C01\n[FIDOLIB project]\n[C01 A]\nLI 0 0 1 1\n",
+    );
+    assert!(ed.rename_component_key("project", "C01", "GND"));
+    assert_eq!(groups(&ed), ["045 project.GND"]);
+}

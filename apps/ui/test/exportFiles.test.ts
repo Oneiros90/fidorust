@@ -99,6 +99,22 @@ test('what an EMF file creates it also deletes', () => {
 	);
 });
 
+test('the shapes of an EMF file', () => {
+	const filled = TRIANGLE.replace('fill="none"', 'fill="rgb(9,9,9)"');
+	const records = emfRecords(svgToEmf(svg(LINE + CURVE + TRIANGLE + filled), 1, null));
+	const shapes = records.slice(1).filter(({ type }) => type < 14);
+	assert.deepEqual(
+		// The box, then how many points there are.
+		shapes.map(({ type, fields }) => [type, fields[4], fields.length - 5]),
+		[
+			[4, 2, 4],
+			[2, 4, 8],
+			[3, 3, 6],
+			[3, 3, 6]
+		]
+	);
+});
+
 test('the text of an EMF file', () => {
 	const records = emfRecords(svgToEmf(svg(TEXT), 1, null));
 	const { fields } = records.find(({ type }) => type === 84)!;

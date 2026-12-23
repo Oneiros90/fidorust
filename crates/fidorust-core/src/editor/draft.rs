@@ -12,7 +12,8 @@ pub(super) struct Draft {
 }
 
 impl Draft {
-    /// Drag or click-click to place two points; the others take a click for each point.
+    /// Two points are given by a drag or by two clicks. The other tools take a click for each
+    /// point, and a drag gives them both its ends.
     fn has_two_ends(&self) -> bool {
         !matches!(self.tool, Tool::Poly | Tool::Bezier)
     }
@@ -31,8 +32,15 @@ impl Draft {
     }
 
     pub fn follow(&mut self, pt: Point) {
-        if self.has_two_ends() || self.points.len() < 2 {
+        if self.has_two_ends() {
             self.set_end(pt);
+        }
+    }
+
+    /// For the tools with many points. The one of the press is already there.
+    fn release(&mut self, pt: Point) {
+        if self.points.last() != Some(&pt) {
+            self.points.push(pt);
         }
     }
 
@@ -77,9 +85,9 @@ impl Editor {
             return;
         };
         match draft.tool {
-            Tool::Poly => draft.points.push(pt),
+            Tool::Poly => draft.release(pt),
             Tool::Bezier => {
-                draft.points.push(pt);
+                draft.release(pt);
                 if let [p0, p1, p2, p3, ..] = *draft.points {
                     self.push_undo();
                     let curve = Primitive::bezier(p0, p1, p2, p3, self.layer);
@@ -119,9 +127,11 @@ impl Editor {
     }
 
     pub fn finish_poly(&mut self) {
-        let Some(draft) = self.draft.take() else {
+        let Some(mut draft) = self.draft.take() else {
             return;
         };
+        // The last double-click gives the same vertex twice.
+        draft.points.dedup();
         if draft.tool == Tool::Poly && draft.points.len() >= 2 {
             self.push_undo();
             let filled = self.doc.defaults.poly.filled;

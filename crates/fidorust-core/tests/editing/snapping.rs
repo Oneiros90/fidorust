@@ -83,12 +83,7 @@ fn each_vertex_of_a_poly_has_its_own_pitch() {
     ed.set_snap_bypass(false);
     click(&mut ed, 38, 32);
     ed.finish_poly();
-    let mut vertices = ed.doc().primitives[0].control_points();
-    vertices.dedup();
-    assert_eq!(
-        vertices,
-        [(10, 10), (23, 11), (40, 30)].map(|(x, y)| Point::new(x, y))
-    );
+    assert_eq!(drawn(&ed), ["PV 10 10 23 11 40 30"]);
 }
 
 #[test]

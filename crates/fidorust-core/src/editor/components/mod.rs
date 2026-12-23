@@ -6,7 +6,7 @@ mod libs;
 mod placing;
 mod sections;
 
-pub(super) use definition::ComponentEditSession;
+pub(super) use definition::{ComponentEditSession, EditedComponent};
 
 use super::selection::all_same;
 use super::Editor;

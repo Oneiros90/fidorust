@@ -8,9 +8,9 @@ import { parseSvgPrims, type Paint, type SvgLine, type SvgPrim, type SvgText } f
 
 const Record = {
 	HEADER: 1,
+	POLYBEZIER: 2,
 	POLYGON: 3,
 	POLYLINE: 4,
-	POLYBEZIERTO: 5,
 	EOF: 14,
 	SETBKMODE: 18,
 	SETPOLYFILLMODE: 19,
@@ -83,12 +83,10 @@ class Metafile {
 				if (prim.strokeWidth >= MIN_ROUND_WIDTH) this.#roundEnds(prim);
 				break;
 			case 'bezier':
-				this.#paint({ ...prim, fill: null }, () => this.#points(Record.POLYBEZIERTO, prim.points));
+				this.#paint({ ...prim, fill: null }, () => this.#points(Record.POLYBEZIER, prim.points));
 				break;
 			case 'polygon':
-				this.#paint(prim, () =>
-					this.#points(prim.fill ? Record.POLYGON : Record.POLYLINE, prim.points)
-				);
+				this.#paint(prim, () => this.#points(Record.POLYGON, prim.points));
 				break;
 			case 'ellipse':
 				this.#paint(prim, () => this.#ellipse(prim.center, prim.radii));

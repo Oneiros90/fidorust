@@ -1,6 +1,6 @@
 //! Libraries: `.fcl` files, and the `[FIDOLIB project]` section at the end of a drawing.
 
-use super::header::{find_header, push_header, section_lines};
+use super::header::{bracketed, find_header, push_header, section_lines};
 use super::primitives::{push_primitives, PrimitiveReader};
 use super::tokens::EOL;
 use super::{decode_bytes, ParseError};
@@ -25,9 +25,8 @@ pub fn parse_library(text: &str) -> Result<Library, ParseError> {
             if !section.is_empty() && !lib.sections.contains(&section) {
                 lib.sections.push(section.clone());
             }
-        } else if line.starts_with('[') && line.ends_with(']') {
+        } else if let Some(title) = bracketed(line).map(str::trim) {
             in_component = true;
-            let title = line.trim_matches(['[', ']']).trim();
             let (key, name) = title
                 .split_once(char::is_whitespace)
                 .unwrap_or((title, title));
@@ -114,6 +113,22 @@ mod tests {
             [("A1", "Loose part", "", 1), ("K1", "K1", "Relays", 2)]
         );
         assert_eq!(lib.components[1].primitives[0].label_id(), Some(1));
+    }
+
+    #[test]
+    fn names_can_have_brackets() {
+        let mut lib = Library::empty_user("mine", "Mine");
+        lib.components = ["Relay [5V]", "[NC]", "a]b"]
+            .into_iter()
+            .map(|name| ComponentDef {
+                key: lib.next_key(),
+                name: name.into(),
+                category: String::new(),
+                primitives: Vec::new(),
+            })
+            .collect();
+        let read = parse_library(&serialize_library(&lib)).unwrap();
+        assert_eq!(read.components, lib.components);
     }
 
     #[test]

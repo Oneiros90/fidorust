@@ -11,7 +11,7 @@ pub use sheet::{default_sheet_name, sanitize_sheet_name, Sheet, DEFAULT_SHEET_NA
 use std::ops::{Deref, DerefMut};
 
 use crate::layers::LayerSet;
-use crate::library::LibrarySet;
+use crate::library::{LibrarySet, Renames};
 use crate::naming::unique_name;
 use crate::primitive::Primitive;
 use crate::reorder;
@@ -84,6 +84,12 @@ impl Document {
         for sheet in &mut self.sheets {
             f(&mut sheet.primitives);
         }
+    }
+
+    /// Give the components their new names, on the sheets and in the common nodes.
+    pub(crate) fn rename_components(&mut self, renames: &Renames) {
+        self.for_each_primitives_mut(|prims| renames.apply(prims));
+        self.rename_common_node_keys(|key| renames.get(key));
     }
 
     /// Add generic layers until every layer drawn on, components included, exists.

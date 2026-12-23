@@ -127,6 +127,50 @@ fn imported_components_get_a_free_key_and_name() {
 }
 
 #[test]
+fn imported_objects_stay_on_their_layers() {
+    let mut ed = open("LD 0 0 0 1 Wires\nLD 9 9 9 1 Copper\nLI 0 0 1 0 1");
+    let text = "[FIDOCAD]\nLD 5 5 5 1 copper\nLD 6 6 6 1 Unused\nLD 7 7 7 0 80 Notes\n\
+                LI 1 1 2 2\nLI 3 3 4 4 2\nMC 0 0 0 0 project.C01\n\
+                [FIDOLIB project]\n[C01 A]\nLI 5 5 6 6 2\nLI 5 5 6 6\n";
+    assert_one_undo_step(&mut ed, |ed| {
+        ed.import_fcd_sheets(text).unwrap();
+    });
+    let layers: Vec<_> = ed.doc().layers.iter().collect();
+    let names: Vec<&str> = layers.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["Wires", "Copper", "Notes"]);
+    assert_eq!((layers[1].color, layers[1].show), ([9, 9, 9, 255], true));
+    assert_eq!((layers[2].color, layers[2].show), ([7, 7, 7, 80], false));
+    assert_eq!(
+        sheet(&ed, 1),
+        ["LI 1 1 2 2 1", "LI 3 3 4 4 2", "MC 0 0 0 0 project.C01"]
+    );
+    assert_eq!(
+        definition(&ed, "project", "C01"),
+        ["LI 5 5 6 6 2", "LI 5 5 6 6 1"]
+    );
+}
+
+#[test]
+fn imported_common_nodes_join_those_of_the_project() {
+    let mut ed = open(
+        "CN 045 | project.C01\nMC 0 0 0 0 project.C01\n[FIDOLIB project]\n[C01 A]\nLI 0 0 1 1\n",
+    );
+    let text = "[FIDOCAD]\nCN project.C01 | 045\nCN 040\nMC 0 0 0 0 project.C01\n\
+                [FIDOLIB project]\n[C01 B]\nLI 0 0 2 2\n";
+    assert_one_undo_step(&mut ed, |ed| {
+        ed.import_fcd_sheets(text).unwrap();
+    });
+    assert_eq!(sheet(&ed, 1), ["MC 0 0 0 0 project.C02"]);
+    let groups: Vec<String> = ed
+        .doc()
+        .common_node_groups
+        .iter()
+        .map(|g| g.join(" "))
+        .collect();
+    assert_eq!(groups, ["045 project.C01 project.C02", "040"]);
+}
+
+#[test]
 fn nothing_is_imported_while_a_component_is_edited() {
     let mut ed = open("[FIDOLIB project]\n[C01 A]\nLI 0 0 1 1\n");
     assert!(ed.enter_component_edit("project", "C01"));

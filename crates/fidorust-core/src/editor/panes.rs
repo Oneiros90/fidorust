@@ -85,6 +85,12 @@ impl Panes {
         &self.panes[pane.min(1)]
     }
 
+    pub fn clear_selections(&mut self) {
+        for pane in &mut self.panes {
+            pane.selected.clear();
+        }
+    }
+
     /// Back to one pane on the first sheet. The pointer does not move.
     pub fn reset(&mut self) {
         let hover = self.hover;
@@ -228,9 +234,11 @@ impl Editor {
         }
     }
 
+    /// On the canvas and, behind a definition being edited, on the project.
     pub(super) fn clear_all_selections(&mut self) {
-        for pane in self.view.panes_mut() {
-            pane.selected.clear();
+        self.view.clear_selections();
+        if let Some(session) = &mut self.component_edit {
+            session.view.clear_selections();
         }
     }
 

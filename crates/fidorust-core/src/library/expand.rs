@@ -4,7 +4,6 @@ use std::borrow::Cow;
 
 use super::{ComponentDef, LibrarySet};
 use crate::consts::COMPONENT_MAX_DEPTH;
-use crate::document::Document;
 use crate::geom::{Aabb, Transform};
 use crate::labels::{compact_label_ids, LabelIds};
 use crate::primitive::{ComponentRef, Primitive};
@@ -154,19 +153,11 @@ pub(crate) fn explode_where(
     from
 }
 
-/// Replace the instances of the components called `names` with their artwork, on the sheets and
-/// in every library.
-pub(crate) fn explode_components(doc: &mut Document, libs: &mut LibrarySet, names: &[String]) {
-    let known = libs.clone();
-    let explode = |prims: &mut Vec<Primitive>| {
-        explode_where(prims, &known, |_, c| {
-            names.iter().any(|name| c.name.eq_ignore_ascii_case(name))
-        });
-    };
-    for def in libs.libraries.iter_mut().flat_map(|l| &mut l.components) {
-        explode(&mut def.primitives);
-    }
-    doc.for_each_primitives_mut(explode);
+/// Replace the instances of the components called `names` with their artwork.
+pub(crate) fn explode_components(prims: &mut Vec<Primitive>, libs: &LibrarySet, names: &[String]) {
+    explode_where(prims, libs, |_, c| {
+        names.iter().any(|name| c.name.eq_ignore_ascii_case(name))
+    });
 }
 
 /// Top-level `MC` names that do not resolve, with instance counts (case-insensitive grouping).
@@ -251,17 +242,11 @@ mod tests {
     }
 
     #[test]
-    fn components_explode_on_the_sheets_and_in_the_libraries() {
-        let mut libs = libs(
-            "[1 Gone]\nLI 100 100 110 100 0\n[2 Kept]\nMC 100 100 0 0 Project.1\nMC 0 0 0 0 080",
-        );
-        let mut doc =
-            parse_document("[FIDOCAD]\nMC 0 0 0 0 project.1\nMC 0 0 0 0 project.2").unwrap();
-        explode_components(&mut doc, &mut libs, &["project.1".into()]);
-        assert_eq!(doc.primitives[0], sheet("LI 0 0 10 0 0")[0]);
-        assert!(doc.primitives[1].is_component());
-        let kept = &libs.project().unwrap().find("2").unwrap().primitives;
-        assert_eq!(kept[0], sheet("LI 100 100 110 100 0")[0]);
-        assert!(kept[1].is_component());
+    fn components_explode_by_name() {
+        let libs = libs("[1 Gone]\nLI 100 100 110 100 0\n[2 Kept]\nLI 100 100 100 110 0");
+        let mut prims = sheet("MC 0 0 0 0 Project.1\nMC 0 0 0 0 project.2");
+        explode_components(&mut prims, &libs, &["project.1".into()]);
+        assert_eq!(prims[0], sheet("LI 0 0 10 0 0")[0]);
+        assert!(prims[1].is_component());
     }
 }

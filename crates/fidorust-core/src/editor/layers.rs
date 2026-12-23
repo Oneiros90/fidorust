@@ -25,7 +25,8 @@ impl Editor {
 
     pub fn layer_object_count(&self, index: usize) -> usize {
         let layer = LayerId(index as u8);
-        let prims = self.doc.sheets.iter().flat_map(|s| &s.primitives);
+        let sheets = self.docs().flat_map(|doc| &doc.sheets);
+        let prims = sheets.flat_map(|s| &s.primitives);
         prims.filter(|p| p.assigned_layer() == Some(layer)).count()
     }
 
@@ -38,25 +39,31 @@ impl Editor {
         Some(self.layer)
     }
 
-    /// Remove layer `index`. `move_to` relocates its objects; `None` deletes them.
+    /// Remove layer `index`. `move_to` relocates its objects; `None` deletes them, but the
+    /// components of the project library keep all their parts: these go to the first layer.
     pub fn delete_layer(&mut self, index: usize, move_to: Option<usize>) -> bool {
         let count = self.doc.layers.len();
         if count <= 1 || index >= count || move_to.is_some_and(|to| to >= count || to == index) {
             return false;
         }
         self.push_project_undo();
-        let removed = Some(LayerId(index as u8));
-        self.doc.for_each_primitives_mut(|prims| {
-            match move_to {
-                Some(to) => prims
-                    .iter_mut()
-                    .filter(|p| p.assigned_layer() == removed)
-                    .for_each(|p| p.set_layer(LayerId(to as u8))),
-                None => prims.retain(|p| p.assigned_layer() != removed),
+        if move_to.is_none() {
+            let removed = Some(LayerId(index as u8));
+            for doc in self.docs_mut() {
+                doc.for_each_primitives_mut(|prims| {
+                    prims.retain(|p| p.assigned_layer() != removed);
+                });
             }
-            remap_layers(prims, |i| index_after_remove(i, index));
-        });
+        }
         self.doc.layers.remove(index);
+        let heir = move_to.map_or(0, |to| index_after_remove(to, index));
+        self.follow_layers(|i| {
+            if i == index {
+                heir
+            } else {
+                index_after_remove(i, index)
+            }
+        });
         self.layer = LayerId(index_after_remove(self.layer.index(), index) as u8);
         self.clamp_current_layer();
         self.clear_all_selections();
@@ -70,11 +77,25 @@ impl Editor {
         }
         self.push_project_undo();
         self.doc.layers.move_item(from, to);
-        self.doc.for_each_primitives_mut(|prims| {
-            remap_layers(prims, |i| index_after_move(i, from, to));
-        });
+        self.follow_layers(|i| index_after_move(i, from, to));
         self.layer = LayerId(index_after_move(self.layer.index(), from, to) as u8);
         true
+    }
+
+    /// What was on layer `i` is now on layer `f(i)`, in the project and in its library.
+    fn follow_layers(&mut self, f: impl Fn(usize) -> usize) {
+        if let Some(session) = &mut self.component_edit {
+            session.edited.project.layers.clone_from(&self.doc.layers);
+        }
+        for doc in self.docs_mut() {
+            doc.for_each_primitives_mut(|prims| remap_layers(prims, &f));
+        }
+        if let Some(project) = self.libs.project_mut() {
+            for def in &mut project.components {
+                remap_layers(&mut def.primitives, &f);
+            }
+        }
+        self.bump_libs_rev();
     }
 
     fn update_layer(&mut self, index: usize, f: impl FnOnce(&mut LayerInfo)) -> bool {

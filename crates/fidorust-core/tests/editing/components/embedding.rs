@@ -3,7 +3,7 @@
 
 use fidorust_core::{Editor, Point};
 
-use crate::support::{definition, drawn, keys, open_with_user_library, saved};
+use crate::support::{definition, drawn, fcd_lines, keys, open_with_user_library, saved};
 
 const BOX: &str = "[C01 Box]\nLI 100 100 104 100\n";
 /// `PAR` holds a `DOT` and a resistor.
@@ -91,8 +91,18 @@ fn folding_while_a_component_is_edited_is_about_the_project() {
     );
     assert!(ed.enter_component_edit("project", "X"));
     assert!(ed.fold_user_library_components());
+    assert_eq!(
+        fcd_lines(&ed.persistent_doc().primitives),
+        ["MC 10 10 0 0 project.C01"]
+    );
+    assert_eq!(keys(&ed, "project"), ["X", "C01"]);
     assert!(ed.cancel_component_edit());
-    assert_eq!(drawn(&ed), ["MC 10 10 0 0 project.C01"]);
+    assert_eq!(
+        drawn(&ed),
+        ["MC 10 10 0 0 Mine.C01"],
+        "nor is the copy there"
+    );
+    assert_eq!(keys(&ed, "project"), ["X"]);
 }
 
 #[test]

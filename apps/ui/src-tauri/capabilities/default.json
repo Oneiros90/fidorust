@@ -11,7 +11,18 @@
 		"dialog:default",
 		{
 			"identifier": "opener:allow-open-url",
-			"allow": [{ "url": "https://github.com/Oneiros90/fidorust/releases/tag/*" }]
+			"allow": [
+				{ "url": "https://github.com/Oneiros90/fidorust" },
+				{ "url": "https://github.com/Oneiros90/fidorust/issues/new" },
+				{ "url": "https://github.com/Oneiros90/fidorust/releases/latest" },
+				{ "url": "https://github.com/Oneiros90/fidorust/releases/tag/*" },
+				{ "url": "https://github.com/Ennoriel/svelte-awesome-color-picker" },
+				{ "url": "https://lorenzo.valente.my/" },
+				{ "url": "https://svelte.dev/" },
+				{ "url": "https://v2.tauri.app/" },
+				{ "url": "https://www.enetsystems.com/~lorenzo/fidocad.asp" },
+				{ "url": "https://www.rust-lang.org/" }
+			]
 		},
 		"fs:allow-read-file",
 		"fs:allow-write-file",

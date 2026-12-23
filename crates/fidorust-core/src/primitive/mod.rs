@@ -36,7 +36,6 @@ use crate::layers::LayerId;
 use crate::properties::{PropField, PropFieldValue};
 use crate::COMPONENT_ORIGIN;
 
-pub const MAX_POLY_VERTICES: usize = 10;
 pub const BEZIER_SEGMENTS_HIT: u32 = 16;
 pub const BEZIER_SEGMENTS_DRAW: u32 = 48;
 /// FidoCAD `*` token and FidoRust canvas default (bundled Courier Prime).

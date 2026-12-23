@@ -126,25 +126,45 @@ impl Editor {
         };
         rename_pending(&mut self.pending_component);
         if let Some(session) = &mut self.component_edit {
-            session
-                .doc
-                .for_each_primitives_mut(|prims| renames.apply(prims));
             rename_pending(&mut session.pending_component);
-            if session.stem.eq_ignore_ascii_case(stem) && session.key.eq_ignore_ascii_case(key) {
-                session.key = new_key.to_string();
-            }
         }
+        self.follow_edited((stem, key), (stem, new_key));
         self.bump_libs_rev();
         true
     }
 
-    /// Rename the instances on the canvas and inside every library.
+    /// The component `from` is now called `to`: if it is being edited, it goes on being so. Both
+    /// are a stem and a key.
+    fn follow_edited(&mut self, from: (&str, &str), to: (&str, &str)) {
+        if let Some(session) = &mut self.component_edit {
+            if session.edited.is(from.0, from.1) {
+                (session.edited.stem, session.edited.key) = (to.0.to_string(), to.1.to_string());
+            }
+        }
+    }
+
+    /// Rename the instances in the project and inside every library.
     fn rename_everywhere(&mut self, renames: &Renames) {
-        self.doc
-            .for_each_primitives_mut(|prims| renames.apply(prims));
+        for doc in self.docs_mut() {
+            doc.rename_components(renames);
+        }
         for lib in &mut self.libs.libraries {
             renames.apply_to_library(lib);
         }
+    }
+
+    /// Make loose primitives of the instances of the components called `names`, in the project
+    /// and inside every library.
+    pub(super) fn explode_everywhere(&mut self, names: &[String]) {
+        let known = self.libs.clone();
+        for doc in self.docs_mut() {
+            doc.for_each_primitives_mut(|prims| explode_components(prims, &known, names));
+        }
+        let libraries = self.libs.libraries.iter_mut();
+        for def in libraries.flat_map(|lib| &mut lib.components) {
+            explode_components(&mut def.primitives, &known, names);
+        }
+        self.clear_all_selections();
     }
 
     /// Remove a component. Its instances become loose primitives.
@@ -152,13 +172,11 @@ impl Editor {
         if self.writable_def(stem, key).is_none() {
             return false;
         }
-        self.push_project_undo();
-        let name = component_full_name(stem, key);
-        explode_components(&mut self.doc, &mut self.libs, &[name]);
+        self.push_undo_of_removal(|edited| edited.is(stem, key));
+        self.explode_everywhere(&[component_full_name(stem, key)]);
         if let Some(lib) = self.libs.library_mut(stem) {
             lib.remove(key);
         }
-        self.clear_all_selections();
         self.bump_libs_rev();
         true
     }
@@ -234,10 +252,13 @@ impl Editor {
         );
         // The drawing goes on using the components of the project library.
         let is_needed = leaves_project
-            && placed_names(&self.doc, &self.libs).any(|name| name.eq_ignore_ascii_case(&old_name));
+            && self.docs().any(|doc| {
+                placed_names(doc, &self.libs).any(|name| name.eq_ignore_ascii_case(&old_name))
+            });
 
         if !is_needed {
             self.libs.library_mut(stem)?.remove(key);
+            self.follow_edited((stem, key), (dest_stem, &dest_key));
         }
         let nested: Vec<String> = component_names(&moved.primitives)
             .map(str::to_string)

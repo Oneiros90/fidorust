@@ -1,5 +1,6 @@
 //! Undo / redo history (hybrid: sheet geometry vs project-wide).
 
+use super::components::EditedComponent;
 use super::Editor;
 use crate::consts::UNDO_CAP;
 use crate::document::{Document, Sheet};
@@ -15,8 +16,10 @@ pub(super) struct SheetSnap {
 /// State of the project before an edit that is not of one sheet alone.
 #[derive(Clone, Debug)]
 pub(super) struct ProjectSnap {
-    doc: Document,
-    libraries: Vec<Library>,
+    pub doc: Document,
+    pub libraries: Vec<Library>,
+    /// Set while a definition takes the place of the project.
+    edited: Option<EditedComponent>,
 }
 
 #[derive(Clone, Debug)]
@@ -53,10 +56,11 @@ impl Editor {
         }
     }
 
-    fn capture_project(&self) -> ProjectSnap {
+    pub(super) fn capture_project(&self) -> ProjectSnap {
         ProjectSnap {
             doc: self.doc.clone(),
             libraries: self.libs.writable().cloned().collect(),
+            edited: self.component_edit.as_ref().map(|s| s.edited.clone()),
         }
     }
 
@@ -71,14 +75,24 @@ impl Editor {
         }
     }
 
-    fn restore_project(&mut self, ProjectSnap { doc, libraries }: ProjectSnap) {
+    fn restore_project(&mut self, snap: ProjectSnap) {
+        let ProjectSnap {
+            doc,
+            libraries,
+            edited,
+        } = snap;
         self.doc = doc;
+        if let (Some(session), Some(edited)) = (&mut self.component_edit, edited) {
+            session.edited = edited;
+        }
         if !self.libs.writable().eq(&libraries) {
             self.libs.restore_writable(libraries);
             self.bump_libs_rev();
         }
         self.clamp_pane_sheets();
-        self.clear_all_selections();
+        self.clamp_current_layer();
+        // Behind a definition being edited the selection is still good, or already empty.
+        self.view.clear_selections();
     }
 
     /// Geometry / grid-snap of the view sheet.
@@ -98,8 +112,15 @@ impl Editor {
 
     /// Layers, libraries, and project drawing defaults.
     pub(super) fn push_project_undo(&mut self) {
+        self.push_undo_project(self.capture_project());
+    }
+
+    /// A drag in progress ends here, as a step of its own: what it goes back to is of a sheet as
+    /// it was before this edit.
+    pub(super) fn push_undo_project(&mut self, before: ProjectSnap) {
+        self.commit_drag_checkpoint();
+        self.drag = None;
         self.layer_color_edit = None;
-        let before = self.capture_project();
         self.history.push(HistoryOp::Project(Box::new(before)));
     }
 

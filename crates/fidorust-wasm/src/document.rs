@@ -37,7 +37,8 @@ impl App {
         self.load_fcd(&decode_bytes(bytes))
     }
 
-    /// Add the sheets and the project library of another file. Returns the first new sheet.
+    /// Add the sheets of another file, with its layers, common nodes and project library.
+    /// Returns the first new sheet.
     pub fn import_fcd(&mut self, text: &str) -> Result<usize, String> {
         let first = self.editor.import_fcd_sheets(text);
         let first = first.map_err(|e| e.to_string())?;

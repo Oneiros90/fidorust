@@ -7,6 +7,9 @@ use crate::document::{
     default_sheet_name, sanitize_sheet_name, Document, Sheet, DEFAULT_SHEET_NAME,
 };
 use crate::fcd::parse_document_with_project_library;
+use crate::layers::remap_layers;
+use crate::library::Library;
+use crate::primitive::Primitive;
 use crate::reorder::{index_after_move, index_after_remove};
 
 impl Editor {
@@ -128,21 +131,25 @@ impl Editor {
     }
 
     /// Append every sheet from `text` into this project, uniquifying names, and merge
-    /// the incoming `[FIDOLIB project]` into the current project library.
+    /// the incoming layers, common nodes and `[FIDOLIB project]` into those of the project.
     /// Returns the index of the first one, which goes on the pane in focus.
     pub fn import_fcd_sheets(&mut self, text: &str) -> Result<usize, EditorError> {
         if self.component_edit.is_some() {
             return Err(EditorError::EditingComponent);
         }
-        let (mut incoming, library) = parse_document_with_project_library(text)?;
+        let (mut incoming, mut library) = parse_document_with_project_library(text)?;
         self.push_project_undo();
+        self.merge_layers(&mut incoming, library.as_mut());
         self.libs.ensure_project();
         if let Some(library) = library.filter(|lib| !lib.is_empty()) {
             if let Some(project) = self.libs.project_mut() {
                 let renames = project.merge(library);
-                incoming.for_each_primitives_mut(|prims| renames.apply(prims));
+                incoming.rename_components(&renames);
             }
             self.bump_libs_rev();
+        }
+        for group in &incoming.common_node_groups {
+            self.doc.merge_common_node_keys(group);
         }
 
         let sheets = incoming.sheets.iter().map(|sheet| &sheet.primitives);
@@ -160,5 +167,26 @@ impl Editor {
         self.open_sheet_on(self.active_pane(), first);
         self.view.hover = Hover::default();
         Ok(first)
+    }
+
+    /// Move what is in another project onto the layers of this one, which gets those it does not
+    /// have. Without layers of its own, the other project refers to them by position.
+    fn merge_layers(&mut self, incoming: &mut Document, library: Option<&mut Library>) {
+        if incoming.inferred_layers {
+            return;
+        }
+        let sheets = incoming
+            .sheets
+            .iter_mut()
+            .map(|sheet| &mut sheet.primitives);
+        let defs = library.into_iter().flat_map(|lib| &mut lib.components);
+        let mut parts: Vec<&mut Vec<Primitive>> =
+            sheets.chain(defs.map(|def| &mut def.primitives)).collect();
+        let prims = parts.iter().flat_map(|prims| prims.iter());
+        let used = prims.filter_map(Primitive::assigned_layer).collect();
+        let places = self.doc.layers.merge(&incoming.layers, &used);
+        for prims in &mut parts {
+            remap_layers(prims, |i| places.get(i).map_or(0, |id| id.index()));
+        }
     }
 }

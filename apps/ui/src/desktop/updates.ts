@@ -50,10 +50,13 @@ export async function findUpdate(): Promise<Release | null> {
 	}
 }
 
-/** Open a page in the browser of the user. */
+/**
+ * Open a page in the browser of the user. The desktop app only opens those that its capabilities
+ * list, links included.
+ */
 export async function openPage(url: string) {
 	try {
-		// Refused for the pages that the capabilities of the desktop app do not list.
+		// Not there in a browser.
 		const { openUrl } = await import('@tauri-apps/plugin-opener');
 		await openUrl(url);
 	} catch {

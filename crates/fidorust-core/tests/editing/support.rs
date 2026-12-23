@@ -44,8 +44,9 @@ pub fn keys<'a>(ed: &'a Editor, stem: &str) -> Vec<&'a str> {
     lib.components.iter().map(|def| def.key.as_str()).collect()
 }
 
+/// The file of the project.
 pub fn saved(ed: &Editor) -> String {
-    serialize_document(ed.doc(), Some(ed.libs()))
+    serialize_document(ed.persistent_doc(), Some(ed.libs()))
 }
 
 pub fn press(ed: &mut Editor, x: i32, y: i32) {

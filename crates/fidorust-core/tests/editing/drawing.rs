@@ -1,8 +1,8 @@
 //! The tools that add objects to the sheet.
 
-use fidorust_core::{LayerId, Tool};
+use fidorust_core::{LayerId, Point, Tool};
 
-use crate::support::{click, drag, drawn, move_to, open, press, release};
+use crate::support::{click, drag, drawn, move_to, open, press, release, saved};
 
 /// Tools that take two points, and what they draw from (0, 10) to (30, 20).
 const TWO_POINT_TOOLS: [(Tool, &str); 5] = [
@@ -72,12 +72,62 @@ fn single_click_tools_use_the_layer_and_the_defaults() {
 }
 
 #[test]
+fn each_click_is_a_vertex_of_a_polygon() {
+    let mut ed = open("");
+    ed.set_tool(Tool::Poly);
+    let corners: Vec<(i32, i32)> = (0..12).map(|i| (i * 10, i % 2 * 20)).collect();
+    for &(x, y) in &corners {
+        click(&mut ed, x, y);
+    }
+    let &(x, y) = corners.last().unwrap();
+    click(&mut ed, x, y);
+    ed.handle_dblclick(Point::new(x, y));
+    let numbers: Vec<String> = corners.iter().map(|(x, y)| format!("{x} {y}")).collect();
+    let line = format!("PV {}", numbers.join(" "));
+    assert_eq!(drawn(&ed), [line.as_str()]);
+    assert_eq!(ed.draft_tool(), None);
+
+    let text = saved(&ed);
+    ed.load_text(&text).unwrap();
+    assert_eq!(drawn(&ed), [line], "read back");
+}
+
+#[test]
+fn a_polygon_takes_both_ends_of_a_drag() {
+    let mut ed = open("");
+    ed.set_tool(Tool::Poly);
+    drag(&mut ed, (0, 0), (20, 0));
+    click(&mut ed, 20, 20);
+    ed.finish_poly();
+    assert_eq!(drawn(&ed), ["PV 0 0 20 0 20 20"]);
+
+    click(&mut ed, 5, 5);
+    ed.handle_dblclick(Point::new(5, 5));
+    assert_eq!(drawn(&ed).len(), 1, "one point is not a polygon");
+}
+
+#[test]
+fn a_bezier_ends_at_the_fourth_click() {
+    let mut ed = open("");
+    ed.set_tool(Tool::Bezier);
+    for (x, y) in [(0, 0), (5, 10), (20, 10)] {
+        click(&mut ed, x, y);
+        assert!(drawn(&ed).is_empty());
+    }
+    click(&mut ed, 30, 0);
+    assert_eq!(drawn(&ed), ["BE 0 0 5 10 20 10 30 0"]);
+    assert_eq!(ed.draft_tool(), None);
+    ed.undo();
+    assert!(drawn(&ed).is_empty());
+}
+
+#[test]
 fn right_click_and_changing_tool_drop_the_draft() {
     let mut ed = open("");
     ed.set_tool(Tool::Rect);
     click(&mut ed, 5, 5);
     assert_eq!(ed.draft_tool(), Some(Tool::Rect));
-    assert!(ed.right_click(fidorust_core::Point::new(20, 20)));
+    assert!(ed.right_click(Point::new(20, 20)));
     assert_eq!(ed.draft_tool(), None);
 
     press(&mut ed, 5, 5);

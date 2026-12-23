@@ -5,9 +5,7 @@ use super::tokens::{font_from_token, font_token, opcode_args, push_numbers, Toke
 use crate::geom::Point;
 use crate::labels::compact_ids;
 use crate::layers::LayerId;
-use crate::primitive::{
-    ComponentRef, PadAccess, PadStyle, PcbPad, Primitive, Text, DEFAULT_FONT, MAX_POLY_VERTICES,
-};
+use crate::primitive::{ComponentRef, PadAccess, PadStyle, PcbPad, Primitive, Text, DEFAULT_FONT};
 
 pub fn parse_primitive_line(line: &str) -> Option<Primitive> {
     let line = line.trim();
@@ -76,8 +74,7 @@ fn poly_points(args: &TokenCursor) -> Option<(Vec<Point>, LayerId)> {
     if pairs.len() < 2 {
         return None;
     }
-    let pts = pairs.take(MAX_POLY_VERTICES);
-    let pts = pts.map(|xy| Point::new(xy[0], xy[1])).collect();
+    let pts = pairs.map(|xy| Point::new(xy[0], xy[1])).collect();
     Some((pts, layer.unwrap_or_default()))
 }
 
@@ -291,8 +288,8 @@ mod tests {
         };
         assert_eq!(poly("PV 0 0 1 1"), (2, 0));
         assert_eq!(poly("PV 0 0 1 1 3"), (2, 3));
-        let long = format!("PV{} 2", " 1 1".repeat(MAX_POLY_VERTICES + 3));
-        assert_eq!(poly(&long), (MAX_POLY_VERTICES, 2));
+        let long = format!("PV{} 2", " 1 1".repeat(300));
+        assert_eq!(poly(&long), (300, 2), "no limit to the vertices");
     }
 
     #[test]

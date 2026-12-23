@@ -3,8 +3,8 @@
 use crate::editor::{Editor, Tool};
 use crate::layers::LayerId;
 use crate::library::{
-    component_full_name, embed_user_components, explode_components, placed_names,
-    unresolved_components, Library, LibraryKind, PROJECT_STEM,
+    component_full_name, embed_user_components, placed_names, unresolved_components, Library,
+    LibraryKind, PROJECT_STEM,
 };
 use crate::primitive::Primitive;
 
@@ -88,7 +88,6 @@ impl Editor {
             project.components.clear();
             project.sections.clear();
         }
-        self.clear_all_selections();
         self.bump_libs_rev();
         true
     }
@@ -100,24 +99,19 @@ impl Editor {
         }
         self.explode_library(stem);
         self.libs.remove(stem);
-        self.clear_all_selections();
         self.bump_libs_rev();
         true
     }
 
     /// Start the undo step of an edit that takes the components of a library away.
     fn explode_library(&mut self, stem: &str) {
-        let editing = self.editing_component();
-        if editing.is_some_and(|(edited, _)| edited.eq_ignore_ascii_case(stem)) {
-            self.cancel_component_edit();
-        }
-        self.push_project_undo();
+        self.push_undo_of_removal(|edited| edited.stem.eq_ignore_ascii_case(stem));
         let defs = self.libs.library(stem).into_iter();
         let names: Vec<String> = defs
             .flat_map(|lib| &lib.components)
             .map(|def| component_full_name(stem, &def.key))
             .collect();
-        explode_components(&mut self.doc, &mut self.libs, &names);
+        self.explode_everywhere(&names);
     }
 
     /// Copy into the project library the components of the user libraries that the project uses,
@@ -131,8 +125,7 @@ impl Editor {
         }
         self.push_project_undo();
         let renames = embed_user_components(&mut self.libs, &names);
-        self.persistent_doc_mut()
-            .for_each_primitives_mut(|prims| renames.apply(prims));
+        self.persistent_doc_mut().rename_components(&renames);
         self.bump_libs_rev();
         true
     }
