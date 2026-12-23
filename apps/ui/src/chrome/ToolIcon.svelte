@@ -33,8 +33,8 @@
 	{:else if name === 'pin'}
 		<circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
 	{:else if name === 'connection'}
-		<line x1="4" y1="12" x2="20" y2="12" />
-		<circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" />
+		<path d="M4 8.5h16M12 8.5v11" />
+		<circle cx="12" cy="8.5" r="3.4" fill="currentColor" stroke="none" />
 	{:else if name === 'pcb-track'}
 		<path d="M5 17.5V12h7V6.5h7" stroke-width="2.35" />
 	{:else if name === 'pcb-pad'}
