@@ -1,4 +1,7 @@
 //! Non-serialized overlay: dashed lines from objects to the labels that name them.
+//!
+//! Dashes are fills, not line instances: the line shader keeps a minimum width in drawing
+//! units and extends both caps by it, which closes the gaps when zoomed in.
 
 use fidorust_core::geom::Aabb;
 use fidorust_core::LabelLine;
@@ -6,9 +9,9 @@ use fidorust_core::LabelLine;
 use crate::scene::Scene;
 use crate::theme::Rgb;
 
-const STROKE_PX: f32 = 2.0;
-const DASH_PX: f32 = 8.0;
-const GAP_PX: f32 = 6.0;
+const STROKE_PX: f32 = 2.5;
+const DASH_PX: f32 = 9.0;
+const GAP_PX: f32 = 5.0;
 
 pub(crate) fn add_label_lines(
     scene: &mut Scene,
@@ -34,6 +37,8 @@ fn add_dashed(scene: &mut Scene, line: &LabelLine, zoom: f32, view: Option<&Aabb
         return;
     };
     let rgb = Rgb::LABEL_LINE.rgba(1.0);
+    let half = STROKE_PX * 0.5 / zoom;
+    let (nx, ny) = (-dy / len * half, dx / len * half);
     // Dashes are counted from the object, so they stay still while the view moves.
     let first = (from * len / step).floor() as u32;
     let last = (to * len / step).ceil() as u32;
@@ -43,15 +48,15 @@ fn add_dashed(scene: &mut Scene, line: &LabelLine, zoom: f32, view: Option<&Aabb
         if t0 >= t1 {
             break;
         }
-        scene.push_line_f(
-            ax + dx * t0,
-            ay + dy * t0,
-            ax + dx * t1,
-            ay + dy * t1,
-            STROKE_PX / zoom,
-            rgb,
-            false,
-        );
+        let (x0, y0) = (ax + dx * t0, ay + dy * t0);
+        let (x1, y1) = (ax + dx * t1, ay + dy * t1);
+        let quad = [
+            (x0 + nx, y0 + ny),
+            (x1 + nx, y1 + ny),
+            (x1 - nx, y1 - ny),
+            (x0 - nx, y0 - ny),
+        ];
+        scene.fill_quad(quad, rgb);
     }
 }
 

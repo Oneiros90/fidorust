@@ -971,27 +971,60 @@ fn a_pin_is_a_dot_half_as_big_as_a_junction() {
     assert_eq!(radii, [(1.0, 1.0), (0.5, 0.5)]);
 }
 
+/// Extent of each red dash of a horizontal label line: along it, and across it.
+fn red_dashes(scene: &Scene) -> impl Iterator<Item = ((f32, f32), f32)> + '_ {
+    let red: Vec<_> = scene
+        .fills
+        .iter()
+        .filter(|v| v.r > 0.8 && v.g < 0.2)
+        .collect();
+    let quads: Vec<_> = red
+        .chunks(6)
+        .map(|q| ((q[0].x, q[1].x), (q[0].y - q[2].y).abs()))
+        .collect();
+    quads.into_iter()
+}
+
+#[test]
+fn label_lines_look_the_same_on_screen_at_every_zoom() {
+    let text = "[FIDOCAD]\nPN 0 0\nLB 1\nTY 100 -2 4 3 0 0 0 * TP1\nLB 1\n";
+    let mut ed = Editor::new(builtin_libraries());
+    ed.load_text(text).unwrap();
+    ed.set_selected(vec![1]);
+    for zoom in [0.4, 2.0, 12.0, 40.0] {
+        ed.set_view(zoom, (0.0, 0.0));
+        let scene = tessellate_editor(&ed);
+        assert!(
+            !scene.lines.iter().any(|l| l.r > 0.8 && l.g < 0.2),
+            "the line shader widens strokes in drawing units"
+        );
+        let dashes: Vec<_> = red_dashes(&scene).collect();
+        let px = |lu: f32| (lu * zoom * 100.0).round() / 100.0;
+        assert_eq!(px(dashes[0].0 .1), 9.0, "dash at {zoom}");
+        assert_eq!(px(dashes[1].0 .0 - dashes[0].0 .1), 5.0, "gap at {zoom}");
+        assert_eq!(px(dashes[0].1), 2.5, "stroke at {zoom}");
+    }
+}
+
 #[test]
 fn label_lines_are_red_dashes_on_top_and_only_on_screen() {
     let text = "[FIDOCAD]\nPN 0 0\nLB 1\nTY 100 -2 4 3 0 0 0 * TP1\nLB 1\n";
     let mut ed = Editor::new(builtin_libraries());
     ed.load_text(text).unwrap();
     ed.set_view(2.0, (0.0, 0.0));
-    let red = |scene: &Scene| -> Vec<(f32, f32)> {
-        let lines = scene.lines.iter().filter(|l| l.r > 0.8 && l.g < 0.2);
-        lines.map(|l| (l.ax, l.bx)).collect()
-    };
+    let red = |scene: &Scene| -> Vec<(f32, f32)> { red_dashes(scene).map(|d| d.0).collect() };
     assert!(red(&tessellate_editor(&ed)).is_empty());
 
     ed.set_selected(vec![1]);
     let scene = tessellate_editor(&ed);
     let dashes = red(&scene);
-    assert_eq!(dashes[0], (0.0, 4.0));
-    assert_eq!(dashes[1], (7.0, 11.0));
+    assert_eq!(dashes[0], (0.0, 4.5));
+    assert_eq!(dashes[1], (7.0, 11.5));
     let end = dashes.last().unwrap().1;
     assert!(end > 93.0 && end <= 101.0, "{end}");
-    let layers = scene.layer_line_end.len();
-    assert_eq!(scene.layer_line_end[layers - 2], 0, "above every layer");
+    let layers = scene.layer_fill_end.len();
+    let top = Scene::layer_items(&scene.layer_fill_end, &scene.fills, layers - 1);
+    assert_eq!(top.len(), dashes.len() * 6, "above every layer");
 
     // 10 LU wide window, plus the culling margin.
     let some = red(&common::tessellate_view(&ed, Some((20.0, 20.0))));

@@ -208,6 +208,21 @@ impl Scene {
         }
     }
 
+    /// Convex quad with corners in order, in fractional LU.
+    pub fn fill_quad(&mut self, q: [(f32, f32); 4], rgb: [f32; 4]) {
+        for i in [0, 1, 2, 0, 2, 3] {
+            self.fills.push(FillVertexGpu {
+                x: q[i].0,
+                y: q[i].1,
+                r: rgb[0],
+                g: rgb[1],
+                b: rgb[2],
+                a: rgb[3],
+                selected: Self::flag(false),
+            });
+        }
+    }
+
     pub fn fill_polygon(&mut self, pts: &[Point], rgb: [f32; 4], selected: bool) {
         let mut builder = Path::builder();
         builder.begin(point(pts[0].x as f32, pts[0].y as f32));
