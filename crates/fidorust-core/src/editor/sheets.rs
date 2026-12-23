@@ -48,9 +48,7 @@ impl Editor {
             let current = self.panes[0].sheet_index;
             self.panes[1].sheet_index = companion_sheet(current, self.doc.sheets.len());
             self.panes[1].selected.clear();
-            self.panes[1].hover = None;
-            self.panes[1].hover_hit = false;
-            self.panes[1].hover_index = None;
+            self.panes[1].clear_hover();
         } else {
             self.set_active_pane(0);
         }
@@ -80,6 +78,7 @@ impl Editor {
         self.panes[i].hover = self.hover;
         self.panes[i].hover_hit = self.hover_hit;
         self.panes[i].hover_index = self.hover_index;
+        self.panes[i].pointer = self.pointer;
         self.panes[i].sheet_index = self.doc.view_index();
     }
 
@@ -92,7 +91,7 @@ impl Editor {
         self.hover = pane.hover;
         self.hover_hit = pane.hover_hit;
         self.hover_index = pane.hover_index;
-        self.pointer = None;
+        self.pointer = pane.pointer;
         self.sync_view_sheet();
     }
 
@@ -104,6 +103,39 @@ impl Editor {
         self.store_active_pane();
         self.active_pane = pane;
         self.restore_active_pane();
+    }
+
+    /// Give the focus to `pane`. A drag or a draft left unfinished on the other pane is dropped,
+    /// as with Escape: it belongs to that sheet.
+    pub fn focus_pane(&mut self, pane: usize) {
+        if self.pane_or_first(pane) != self.active_pane() {
+            self.cancel_draft();
+        }
+        self.set_active_pane(pane);
+    }
+
+    /// Run `f` on `pane` and leave the focus where it is. A drag or a draft of the pane in focus
+    /// is out of its reach.
+    pub fn with_pane<R>(&mut self, pane: usize, f: impl FnOnce(&mut Self) -> R) -> R {
+        let focused = self.active_pane();
+        if self.pane_or_first(pane) == focused {
+            return f(self);
+        }
+        let (drag, draft) = (self.drag.take(), self.draft.take());
+        self.set_active_pane(pane);
+        let out = f(self);
+        self.set_active_pane(focused);
+        (self.drag, self.draft) = (drag, draft);
+        out
+    }
+
+    /// `pane`, or the only one there is without split view.
+    pub fn pane_or_first(&self, pane: usize) -> usize {
+        if self.split {
+            pane.min(1)
+        } else {
+            0
+        }
     }
 
     pub fn sync_view_sheet(&mut self) {
@@ -119,9 +151,7 @@ impl Editor {
         self.store_active_pane();
         self.panes[pane].sheet_index = sheet;
         self.panes[pane].selected.clear();
-        self.panes[pane].hover = None;
-        self.panes[pane].hover_hit = false;
-        self.panes[pane].hover_index = None;
+        self.panes[pane].clear_hover();
         if pane == self.active_pane() {
             self.restore_active_pane();
         }
@@ -334,9 +364,7 @@ impl Editor {
         self.active_pane = pane;
         self.panes[pane].sheet_index = first_idx;
         self.panes[pane].selected.clear();
-        self.panes[pane].hover = None;
-        self.panes[pane].hover_hit = false;
-        self.panes[pane].hover_index = None;
+        self.panes[pane].clear_hover();
         self.restore_active_pane();
         Ok(first_idx)
     }

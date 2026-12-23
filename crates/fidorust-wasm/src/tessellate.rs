@@ -29,12 +29,12 @@ pub fn tessellate_input_pane<'a>(
         layer: ed.layer(),
         viewport,
         theme: ed.canvas_theme(),
-        pending: if active {
-            let mut pending = ed.pending_component_preview();
-            pending.extend(ed.duplicate_drag_preview());
+        pending: {
+            let mut pending = ed.pane_pending_component_preview(pane);
+            if active {
+                pending.extend(ed.duplicate_drag_preview());
+            }
             pending
-        } else {
-            Vec::new()
         },
         marquee: if active {
             ed.marquee_screen_rect()

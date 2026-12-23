@@ -463,7 +463,7 @@ export class AppSession {
 	openProjectSettings = (section?: import('./projectSettings').ProjectSettingsSection) =>
 		this.dialogs.open({ kind: 'projectSettings', section });
 
-	hoverPane = (pane: number) => sheets.hoverPane(this, pane);
+	focusPane = (pane: number) => sheets.focusPane(this, pane);
 	toggleSplit = () => sheets.toggleSplit(this);
 	selectSheet = (pane: number, index: number) => sheets.selectSheet(this, pane, index);
 	addSheet = (pane: number) => sheets.addSheet(this, pane);

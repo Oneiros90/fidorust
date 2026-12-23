@@ -1,10 +1,13 @@
 import type { AppSession } from './appSession.svelte';
 import type { DrawingDefaultsValues, SheetSettingsValues } from './appSession.svelte';
 
-export function hoverPane(s: AppSession, pane: number) {
-	if ((s.status.active_pane ?? 0) === pane && (s.status.split || pane === 0)) return;
+/** Menus, shortcuts and the status bar refer to the sheet of the pane in focus. */
+export function focusPane(s: AppSession, pane: number) {
+	if (!s.status.split || (s.status.active_pane ?? 0) === pane) return;
+	// Leaving a field confirms its text, while the sheet it belongs to is still the active one.
+	if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 	s.engine?.mutate((app) => {
-		app.hover_pane(pane);
+		app.focus_pane(pane);
 	});
 }
 
@@ -22,7 +25,7 @@ export function toggleSplit(s: AppSession) {
 
 export function selectSheet(s: AppSession, pane: number, index: number) {
 	s.engine?.mutate((app) => {
-		app.hover_pane(pane);
+		app.focus_pane(pane);
 		app.set_pane_sheet(pane, index);
 	});
 }
@@ -89,7 +92,7 @@ export function cancelDeleteSheet(s: AppSession) {
 export function openSheetSettings(s: AppSession, pane: number, index: number) {
 	s.ui.ctxMenu = null;
 	s.engine?.mutate((app) => {
-		app.hover_pane(pane);
+		app.focus_pane(pane);
 		app.set_pane_sheet(pane, index);
 	});
 	s.dialogs.open({ kind: 'sheetSettings' });
@@ -105,7 +108,7 @@ export function openSheetContextMenu(
 	s.ui.menu = null;
 	s.ui.editingSheetName = null;
 	s.ui.ctxMenu = { kind: 'sheet', x, y, pane, index };
-	hoverPane(s, pane);
+	focusPane(s, pane);
 }
 
 export function applySheetSettings(s: AppSession, v: SheetSettingsValues) {

@@ -39,6 +39,8 @@ pub struct PaneState {
     pub hover: Option<Point>,
     pub hover_hit: bool,
     pub hover_index: Option<usize>,
+    /// Canvas position of the last pointer move, while the pointer is on this pane.
+    pub pointer: Option<(f32, f32)>,
 }
 
 impl PaneState {
@@ -51,7 +53,15 @@ impl PaneState {
             hover: None,
             hover_hit: false,
             hover_index: None,
+            pointer: None,
         }
+    }
+
+    pub(super) fn clear_hover(&mut self) {
+        self.pointer = None;
+        self.hover = None;
+        self.hover_hit = false;
+        self.hover_index = None;
     }
 }
 
@@ -121,6 +131,7 @@ pub struct Editor {
     view_overlay: [Option<ViewOverlay>; 2],
     panes: [PaneState; 2],
     split: bool,
+    /// The pane in focus: menus, keyboard and status refer to its sheet.
     active_pane: usize,
     locale: String,
 }

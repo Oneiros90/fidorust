@@ -54,11 +54,13 @@ impl Editor {
         let set: std::collections::HashSet<usize> = self.selected.iter().copied().collect();
         let mut body = Vec::new();
         let mut remaining = Vec::new();
+        let mut from = Vec::new();
         for (i, p) in self.doc.primitives.iter().enumerate() {
             if set.contains(&i) {
                 body.push(p.clone());
             } else {
                 remaining.push(p.clone());
+                from.push(i);
             }
         }
         // A label left on one side of the new component is no longer tied.
@@ -108,6 +110,7 @@ impl Editor {
         }));
         let new_index = remaining.len() - 1;
         self.doc.primitives = remaining;
+        self.reindex_selections(&from);
         self.selected = vec![new_index];
         Some((stem.to_string(), key))
     }
@@ -216,7 +219,7 @@ impl Editor {
         if let Some(lib) = self.libs.library_mut(stem) {
             lib.components.retain(|c| !c.key.eq_ignore_ascii_case(key));
         }
-        self.selected.clear();
+        self.clear_all_selections();
         self.bump_libs_rev();
         true
     }

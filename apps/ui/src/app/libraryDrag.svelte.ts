@@ -111,7 +111,7 @@ export class LibraryDragSession {
 			const hit = canvasHit(s.engine, ev.clientX, ev.clientY);
 			if (hit) {
 				s.engine.mutate((app) => {
-					app.hover_pane(hit.pane);
+					app.focus_pane(hit.pane);
 					app.place_component_at(name, hit.x, hit.y);
 				});
 				s.libraryFocus = null;
@@ -127,7 +127,7 @@ export class LibraryDragSession {
 			ev.stopPropagation();
 			if (!s.engine || !name) return;
 			s.engine.query((app) => {
-				app.pointer_right(0, 0);
+				app.pointer_right_on(s.status.active_pane ?? 0, 0, 0);
 				app.render();
 			});
 			rot = (rot + 1) % 4;

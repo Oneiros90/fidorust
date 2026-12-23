@@ -226,6 +226,21 @@ impl Editor {
         self.pointer_move_at(world.x as f64, world.y as f64, world, screen);
     }
 
+    /// Move the pointer over `pane`, in focus or not, and off the other one.
+    pub fn pointer_move_on_pane(&mut self, pane: usize, screen: (f32, f32)) {
+        let pane = self.pane_or_first(pane);
+        if pane == self.active_pane() {
+            self.panes[1 - pane].clear_hover();
+        } else {
+            self.clear_hover();
+        }
+        self.with_pane(pane, |ed| {
+            let (x, y) = ed.screen_to_world_xy(screen.0, screen.1);
+            let world = ed.screen_to_world(screen.0, screen.1);
+            ed.pointer_move_at(x, y, world, screen);
+        });
+    }
+
     pub fn pointer_move_at(&mut self, hx: f64, hy: f64, world: Point, screen: (f32, f32)) {
         let pt = self.snap_pt(world);
         self.pointer = Some(screen);

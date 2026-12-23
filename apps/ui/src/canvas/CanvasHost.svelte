@@ -33,6 +33,9 @@
 	let skipNextContextMenu = false;
 
 	const isActive = $derived((app.status.active_pane ?? 0) === pane);
+	const hoverHit = $derived(
+		app.status.pane_hover_hit?.[pane] ?? (isActive && app.status.hover_hit)
+	);
 
 	const canvasCursor = $derived(
 		panning
@@ -42,7 +45,7 @@
 				: app.status.duplicate_drag && isActive
 					? 'copy'
 					: app.status.tool === 'select'
-						? isActive && app.status.hover_hit
+						? hoverHit
 							? 'pointer'
 							: 'default'
 						: 'crosshair'
@@ -142,16 +145,7 @@
 		rightGesture = null;
 	}
 
-	/** Text is being edited on the other canvas: using this one would make its sheet the active one. */
-	const editingElsewhere = $derived(!!app.ui.textEdit && !textEdit);
-
-	/** Leaving the field confirms the text. */
-	function settleTextEdit() {
-		if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-	}
-
 	function down(e: PointerEvent) {
-		if (editingElsewhere) settleTextEdit();
 		if (e.button === 2) {
 			e.preventDefault();
 			if (!engine || !canvas || textEdit) return;
@@ -284,7 +278,6 @@
 
 	function changeView(change: (wasm: Engine['app']) => void) {
 		if (!engine) return;
-		if (editingElsewhere) settleTextEdit();
 		engine.query((wasm) => {
 			change(wasm);
 			wasm.render();
@@ -384,9 +377,6 @@
 	<canvas
 		data-pane={pane}
 		{@attach attachCanvas}
-		onpointerenter={() => {
-			if (!app.ui.textEdit) app.hoverPane(pane);
-		}}
 		onpointerdown={down}
 		onpointermove={move}
 		onpointerup={up}

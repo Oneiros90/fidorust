@@ -28,7 +28,7 @@ export function ensureLegacyPaneApi(app: WasmApp): WasmApp {
 	fill('resize_pane', (_pane, w, h) => a.resize(w, h));
 	fill('attach_pane_canvas', (_pane, canvas) => a.attach_canvas(canvas));
 	fill('detach_pane_canvas', () => {});
-	fill('hover_pane', () => {});
+	fill('focus_pane', (pane) => (a['hover_pane'] as ((pane: number) => void) | undefined)?.(pane));
 	fill('fit_pane', () => a.fit());
 	fill('fit_pane_keeping_active', (pane) => a.fit_pane(pane));
 	fill('wheel_on', (_pane, x, y, delta) => a.wheel(x, y, delta));

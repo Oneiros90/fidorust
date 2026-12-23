@@ -57,6 +57,10 @@
   "n": 159,
   "pan_x": 17.21519,
   "pan_y": 28.607595,
+  "pane_hover_hit": [
+    false,
+    false
+  ],
   "pane_pan_x": [
     17.21519,
     40.0

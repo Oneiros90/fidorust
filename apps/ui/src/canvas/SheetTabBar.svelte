@@ -80,7 +80,7 @@
 	}
 </script>
 
-<nav class="tabs" aria-label={app.t.sheets} onpointerenter={() => app.hoverPane(pane)}>
+<nav class="tabs" aria-label={app.t.sheets}>
 	{#each sheets as name, i (name + ':' + i)}
 		<button
 			type="button"

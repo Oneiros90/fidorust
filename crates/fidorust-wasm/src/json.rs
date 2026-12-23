@@ -62,6 +62,7 @@ pub struct StatusDto {
     pub pane_zoom: [f32; 2],
     pub pane_pan_x: [f32; 2],
     pub pane_pan_y: [f32; 2],
+    pub pane_hover_hit: [bool; 2],
     pub sheets: Vec<String>,
 }
 
@@ -139,6 +140,7 @@ impl StatusDto {
             pane_zoom: [ed.pane_zoom(0), ed.pane_zoom(1)],
             pane_pan_x: [ed.pane_pan(0).0, ed.pane_pan(1).0],
             pane_pan_y: [ed.pane_pan(0).1, ed.pane_pan(1).1],
+            pane_hover_hit: [0, 1].map(|i| ed.tool() == Tool::Select && ed.pane_hover_hit(i)),
             sheets: ed.sheet_names(),
         }
     }

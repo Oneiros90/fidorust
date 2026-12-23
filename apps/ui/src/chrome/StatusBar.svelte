@@ -16,7 +16,6 @@
 	let update = $state<LatestRelease | null>(null);
 
 	const updateLabel = $derived(update ? app.t.updateTo.replace('{version}', update.tag) : '');
-	const activePane = $derived(app.status.active_pane ?? 0);
 
 	let versionWidth = $state(0);
 
@@ -43,11 +42,8 @@
 	};
 </script>
 
-{#snippet readout(reserveEnd: boolean)}
-	<div
-		class="row"
-		style:padding-right={reserveEnd && versionWidth > 0 ? `${versionWidth}px` : undefined}
-	>
+<footer class="status">
+	<div class="row" style:padding-right={versionWidth > 0 ? `${versionWidth}px` : undefined}>
 		<span class="title">{app.status.title || app.t.statusReady}</span>
 		<span>{app.t.layer} {app.status.layer}</span>
 		<span>{app.status.x}, {app.status.y} LU</span>
@@ -92,26 +88,6 @@
 			/>
 		</span>
 	</div>
-{/snippet}
-
-<footer class="status">
-	<div class="track">
-		{#if app.status.split}
-			<div class="slot" style:flex={`${app.splitRatio} 1 0`}>
-				{#if activePane === 0}
-					{@render readout(false)}
-				{/if}
-			</div>
-			<div class="split-gap" aria-hidden="true"></div>
-			<div class="slot" style:flex={`${1 - app.splitRatio} 1 0`}>
-				{#if activePane === 1}
-					{@render readout(true)}
-				{/if}
-			</div>
-		{:else}
-			{@render readout(true)}
-		{/if}
-	</div>
 	<div class="version" {@attach trackVersion}>
 		<span>{displayVersion(appVersion)}</span>
 		{#if update}
@@ -134,20 +110,6 @@
 		overflow: visible;
 		position: relative;
 		z-index: var(--z-flyout);
-	}
-	.track {
-		flex: 1;
-		min-width: 0;
-		display: flex;
-		overflow: visible;
-	}
-	.slot {
-		min-width: 0;
-		display: flex;
-		overflow: visible;
-	}
-	.split-gap {
-		flex: 0 0 6px;
 	}
 	.row {
 		display: flex;

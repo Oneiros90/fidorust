@@ -18,6 +18,8 @@ pub(super) struct ComponentEditSession {
     pub saved_zoom: f32,
     pub saved_pan: (f32, f32),
     pub saved_panes: [PaneState; 2],
+    pub saved_split: bool,
+    pub saved_active_pane: usize,
     pub saved_undo: Vec<HistoryOp>,
     pub saved_redo: Vec<HistoryOp>,
     pub saved_tool: Tool,
@@ -67,9 +69,7 @@ impl Editor {
         let from = explode_where(&mut self.doc.primitives, &self.libs, |i, p| {
             p.is_component() && set.contains(&i)
         });
-        self.selected = (0..from.len())
-            .filter(|&i| set.contains(&from[i]))
-            .collect();
+        self.reindex_selections(&from);
     }
 
     pub fn can_split_component(&self) -> bool {
@@ -244,13 +244,18 @@ impl Editor {
     }
 
     pub fn pending_component_preview(&self) -> Vec<Primitive> {
+        self.pane_pending_component_preview(self.active_pane())
+    }
+
+    /// The component to place, on the pane under the pointer: it need not be the one in focus.
+    pub fn pane_pending_component_preview(&self, pane: usize) -> Vec<Primitive> {
         if !self.placing_component() {
             return Vec::new();
         }
         let Some(name) = self.pending_component.as_deref() else {
             return Vec::new();
         };
-        let Some(pos) = self.hover else {
+        let Some(pos) = self.pane_hover(pane) else {
             return Vec::new();
         };
         let Some((_, def)) = self.libs.lookup(name) else {
@@ -268,7 +273,11 @@ impl Editor {
         )
     }
 
+    /// The pointer left the canvas.
     pub fn clear_hover(&mut self) {
+        for pane in &mut self.panes {
+            pane.clear_hover();
+        }
         self.pointer = None;
         self.hover = None;
         self.hover_hit = false;
@@ -377,6 +386,8 @@ impl Editor {
             saved_zoom: self.zoom,
             saved_pan: self.pan,
             saved_panes: self.panes.clone(),
+            saved_split: self.split,
+            saved_active_pane: self.active_pane(),
             saved_undo: std::mem::take(&mut self.undo),
             saved_redo: std::mem::take(&mut self.redo),
             saved_tool: self.tool,
@@ -442,8 +453,8 @@ impl Editor {
     fn restore_from_component_edit(&mut self, session: ComponentEditSession) {
         self.doc = session.saved_doc;
         self.panes = session.saved_panes;
-        self.split = false;
-        self.active_pane = 0;
+        self.split = session.saved_split;
+        self.active_pane = session.saved_active_pane;
         self.undo = session.saved_undo;
         self.redo = session.saved_redo;
         self.tool = session.saved_tool;
@@ -454,6 +465,8 @@ impl Editor {
         self.drag_checkpoint = None;
         self.clamp_current_layer();
         self.restore_active_pane();
+        // The pointer has moved since.
+        self.clear_hover();
         let _ = (
             session.saved_selected,
             session.saved_zoom,

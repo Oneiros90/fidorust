@@ -52,17 +52,47 @@ fn registered_fonts_start_with_courier_prime() {
     assert!(app.font_file_bytes("Courier Prime").len() > 1000);
 }
 
+fn status(app: &App) -> serde_json::Value {
+    serde_json::from_str(&app.status_json()).unwrap()
+}
+
 #[test]
-fn component_to_place_follows_the_pointer_across_panes() {
+fn only_a_click_moves_the_focus_to_the_other_pane() {
     let mut app = App::new();
+    app.load_fcd("[FIDOCAD]\n[FIDOSHEET A]\nLI 0 0 9 9\n[FIDOSHEET B]\nLI 0 0 9 9\nLI 9 0 0 9\n")
+        .unwrap();
     app.set_split(true);
-    app.set_pending_component("080");
-    let active = |app: &App| -> u64 {
-        let status: serde_json::Value = serde_json::from_str(&app.status_json()).unwrap();
-        status["active_pane"].as_u64().unwrap()
-    };
-    app.pointer_move_on(0, 100.0, 100.0);
-    assert_eq!(active(&app), 0);
     app.pointer_move_on(1, 100.0, 100.0);
-    assert_eq!(active(&app), 1);
+    app.pointer_up_on(1, 100.0, 100.0);
+    app.wheel_on(1, 100.0, 100.0, -1.0);
+    app.pan_on(1, 100.0, 100.0, 10.0, 10.0);
+    app.zoom_on(1, 100.0, 100.0, 1.1);
+    let s = status(&app);
+    assert_eq!((&s["active_pane"], &s["n"]), (&0.into(), &1.into()));
+    assert_ne!(s["pane_zoom"][0], s["pane_zoom"][1]);
+
+    app.pointer_down_on(1, 100.0, 100.0, false, false);
+    app.pointer_up_on(1, 100.0, 100.0);
+    app.pointer_move_on(0, 100.0, 100.0);
+    let s = status(&app);
+    assert_eq!((&s["active_pane"], &s["n"]), (&1.into(), &2.into()));
+
+    app.prepare_context_menu_on(0, 100.0, 100.0);
+    assert_eq!(status(&app)["active_pane"], 0);
+}
+
+#[test]
+fn a_component_is_placed_on_the_pane_that_is_clicked() {
+    let mut app = App::new();
+    app.load_fcd("[FIDOCAD]\n[FIDOSHEET A]\n[FIDOSHEET B]\n")
+        .unwrap();
+    app.set_split(true);
+    app.set_tool("component");
+    app.set_pending_component("080");
+    app.pointer_move_on(1, 100.0, 100.0);
+    assert_eq!(status(&app)["active_pane"], 0);
+    app.pointer_down_on(1, 100.0, 100.0, false, false);
+    let s = status(&app);
+    assert_eq!((&s["active_pane"], &s["n"]), (&1.into(), &1.into()));
+    assert!(!app.sheet_is_empty(1) && app.sheet_is_empty(0));
 }

@@ -82,6 +82,8 @@ export type Status = {
 	pane_zoom: [number, number];
 	pane_pan_x: [number, number];
 	pane_pan_y: [number, number];
+	/** Missing from modules that only know what is under the pointer on the active pane. */
+	pane_hover_hit?: [boolean, boolean];
 	sheets: string[];
 };
 

@@ -195,18 +195,18 @@ impl App {
         }
     }
 
-    fn use_pointer_pane(&mut self, pane: u32) -> usize {
-        if !self.editor.gesture_in_progress() {
-            self.editor.set_active_pane(pane as usize);
-        }
+    /// A click on `pane` gives it the focus. Returns the pane in focus.
+    fn click_pane(&mut self, pane: u32) -> usize {
+        self.editor.focus_pane(pane as usize);
         self.editor.active_pane()
     }
 
+    /// Menus, keyboard and status refer to the sheet of the pane in focus. Moving, scrolling and
+    /// zooming over the other pane do not change it.
     #[wasm_bindgen]
-    pub fn hover_pane(&mut self, pane: u32) {
-        if !self.editor.gesture_in_progress() {
-            self.editor.set_active_pane(pane as usize);
-        }
+    pub fn focus_pane(&mut self, pane: u32) {
+        self.skip_draw = false;
+        self.editor.focus_pane(pane as usize);
     }
 
     #[wasm_bindgen]
@@ -217,7 +217,7 @@ impl App {
     #[wasm_bindgen]
     pub fn pointer_down_on(&mut self, pane: u32, sx: f32, sy: f32, shift: bool, pan: bool) {
         self.skip_draw = false;
-        let pane = self.use_pointer_pane(pane);
+        let pane = self.click_pane(pane);
         let (x, y, w) = screen_world_pane(&self.editor, pane, sx, sy);
         self.editor.pointer_down_at(x, y, w, (sx, sy), shift, pan);
     }
@@ -230,7 +230,7 @@ impl App {
     #[wasm_bindgen]
     pub fn begin_marquee_on(&mut self, pane: u32, sx: f32, sy: f32, shift: bool) {
         self.skip_draw = false;
-        let _ = self.use_pointer_pane(pane);
+        self.click_pane(pane);
         self.editor.begin_marquee((sx, sy), shift);
     }
 
@@ -241,12 +241,11 @@ impl App {
 
     #[wasm_bindgen]
     pub fn pointer_move_on(&mut self, pane: u32, sx: f32, sy: f32) {
-        let hover0 = self.editor.hover_index();
+        let hovered = |ed: &Editor| [0, 1].map(|i| ed.pane_hover_index(i));
+        let hover0 = hovered(&self.editor);
         let live = self.editor.scene_follows_pointer();
-        let pane = self.use_pointer_pane(pane);
-        let (x, y, w) = screen_world_pane(&self.editor, pane, sx, sy);
-        self.editor.pointer_move_at(x, y, w, (sx, sy));
-        self.skip_draw = !live && hover0 == self.editor.hover_index();
+        self.editor.pointer_move_on_pane(pane as usize, (sx, sy));
+        self.skip_draw = !live && hover0 == hovered(&self.editor);
     }
 
     #[wasm_bindgen]
@@ -257,7 +256,11 @@ impl App {
     #[wasm_bindgen]
     pub fn pointer_up_on(&mut self, pane: u32, sx: f32, sy: f32) {
         self.skip_draw = false;
-        let pane = self.use_pointer_pane(pane);
+        let pane = self.editor.pane_or_first(pane as usize);
+        if pane != self.editor.active_pane() {
+            // Not pressed here: there is nothing to finish on this pane.
+            return;
+        }
         let (x, y, w) = screen_world_pane(&self.editor, pane, sx, sy);
         self.editor.pointer_up_at(x, y, w);
     }
@@ -269,7 +272,7 @@ impl App {
 
     #[wasm_bindgen]
     pub fn dblclick_on(&mut self, pane: u32, sx: f32, sy: f32) -> String {
-        let pane = self.use_pointer_pane(pane);
+        let pane = self.click_pane(pane);
         let (x, y, _) = screen_world_pane(&self.editor, pane, sx, sy);
         let action = self.editor.handle_dblclick_at(x, y);
         dblclick_json(&self.editor, action)
@@ -333,31 +336,26 @@ impl App {
     #[wasm_bindgen]
     pub fn wheel_on(&mut self, pane: u32, sx: f32, sy: f32, delta: f32) {
         self.skip_draw = false;
-        let pane = self.use_pointer_pane(pane);
-        let (sx, sy) = {
-            let _ = pane;
-            (sx, sy)
-        };
-        self.editor.wheel_zoom((sx, sy), delta);
+        self.editor
+            .with_pane(pane as usize, |ed| ed.wheel_zoom((sx, sy), delta));
     }
 
     /// Continuous zoom around the pointer (trackpad pinch).
     #[wasm_bindgen]
     pub fn zoom_on(&mut self, pane: u32, sx: f32, sy: f32, factor: f32) {
-        self.use_pointer_pane(pane);
-        self.editor.zoom_at((sx, sy), factor);
         self.skip_draw = false;
+        self.editor
+            .with_pane(pane as usize, |ed| ed.zoom_at((sx, sy), factor));
     }
 
     /// Shift the view by canvas pixels (trackpad scroll). The sheet slides under a still
     /// pointer, so hover, drafts and drags are updated as if the pointer had moved.
     #[wasm_bindgen]
     pub fn pan_on(&mut self, pane: u32, sx: f32, sy: f32, dx: f32, dy: f32) {
-        let pane = self.use_pointer_pane(pane);
-        self.editor.pan_by((dx, dy));
-        let (x, y, w) = screen_world_pane(&self.editor, pane, sx, sy);
-        self.editor.pointer_move_at(x, y, w, (sx, sy));
         self.skip_draw = false;
+        let pane = pane as usize;
+        self.editor.with_pane(pane, |ed| ed.pan_by((dx, dy)));
+        self.editor.pointer_move_on_pane(pane, (sx, sy));
     }
 
     #[wasm_bindgen]
@@ -555,7 +553,7 @@ impl App {
 
     #[wasm_bindgen]
     pub fn pointer_right_on(&mut self, pane: u32, sx: f32, sy: f32) -> bool {
-        let pane = self.use_pointer_pane(pane);
+        let pane = self.click_pane(pane);
         let w = {
             let (x, y, _) = screen_world_pane(&self.editor, pane, sx, sy);
             Point::new(x.round() as i32, y.round() as i32)
@@ -570,7 +568,7 @@ impl App {
 
     #[wasm_bindgen]
     pub fn prepare_context_menu_on(&mut self, pane: u32, sx: f32, sy: f32) {
-        let pane = self.use_pointer_pane(pane);
+        let pane = self.click_pane(pane);
         let (x, y, _) = screen_world_pane(&self.editor, pane, sx, sy);
         self.editor.prepare_context_menu_at(x, y);
     }
@@ -678,7 +676,7 @@ impl App {
         let prev = self.editor.pane_sheet_index(pane_i);
         self.editor.set_pane_sheet(pane_i, sheet as usize);
         if prev != self.editor.pane_sheet_index(pane_i) {
-            self.fit_pane(pane);
+            self.fit_pane_keeping_active(pane);
         }
     }
 

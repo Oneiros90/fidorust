@@ -82,7 +82,7 @@ impl Editor {
             project.components.clear();
             project.sections.clear();
         }
-        self.selected.clear();
+        self.clear_all_selections();
         self.bump_libs_rev();
         true
     }
@@ -109,7 +109,7 @@ impl Editor {
             explode_library_instances(prims, &mut self.libs, stem);
         });
         self.libs.remove_library(stem);
-        self.selected.clear();
+        self.clear_all_selections();
         self.bump_libs_rev();
         true
     }
@@ -170,8 +170,12 @@ impl Editor {
                 explode_user_components_in_document(&mut doc, &mut self.libs);
                 if let Some(session) = &mut self.component_edit {
                     session.saved_doc = doc;
+                    for pane in &mut session.saved_panes {
+                        pane.selected.clear();
+                    }
                 } else {
                     self.doc = doc;
+                    self.clear_all_selections();
                 }
                 self.bump_libs_rev();
             }

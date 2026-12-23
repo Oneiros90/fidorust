@@ -1,5 +1,7 @@
 //! Selection transforms.
 
+use std::collections::HashSet;
+
 use super::{Drag, Editor};
 use crate::geom::Point;
 use crate::labels::{compact_label_ids, LabelIds};
@@ -160,14 +162,40 @@ impl Editor {
             return;
         }
         self.push_undo();
-        let mut sel = self.selected.clone();
-        sel.sort_unstable();
-        sel.reverse();
-        for i in sel {
-            self.doc.remove(i);
-        }
+        self.remove_primitives(&self.selected.clone());
         compact_label_ids(&mut self.doc.primitives);
-        self.selected.clear();
+    }
+
+    /// Take primitives off the sheet in focus. What is still there stays selected.
+    pub fn remove_primitives(&mut self, indices: &[usize]) {
+        let gone: HashSet<usize> = indices.iter().copied().collect();
+        let from: Vec<usize> = (0..self.doc.primitives.len())
+            .filter(|i| !gone.contains(i))
+            .collect();
+        let mut index = 0..;
+        self.doc
+            .primitives
+            .retain(|_| index.next().is_some_and(|i| !gone.contains(&i)));
+        self.reindex_selections(&from);
+    }
+
+    /// The primitives of the sheet in focus were rebuilt: `from` has, for each one, the index it
+    /// had or the one of what it comes from. The same objects stay selected, on the other pane
+    /// too when it shows this sheet.
+    pub(super) fn reindex_selections(&mut self, from: &[usize]) {
+        let reindex = |selected: &mut Vec<usize>| {
+            let old: HashSet<usize> = selected.drain(..).collect();
+            selected.extend((0..from.len()).filter(|&i| old.contains(&from[i])));
+        };
+        reindex(&mut self.selected);
+        // What was under the pointer may be gone: the next move finds out.
+        (self.hover_index, self.hover_hit) = (None, false);
+        let (sheet, active) = (self.doc.view_index(), self.active_pane());
+        let other = &mut self.panes[1 - active];
+        if other.sheet_index == sheet {
+            reindex(&mut other.selected);
+            (other.hover_index, other.hover_hit) = (None, false);
+        }
     }
 
     pub fn select_all(&mut self) {
@@ -305,7 +333,7 @@ impl Editor {
 
     pub fn invert_selection(&mut self) {
         let n = self.doc.primitives.len();
-        let sel: std::collections::HashSet<usize> = self.selected.iter().copied().collect();
+        let sel: HashSet<usize> = self.selected.iter().copied().collect();
         self.selected = (0..n)
             .filter(|&i| !sel.contains(&i) && self.primitive_is_selectable(i))
             .collect();

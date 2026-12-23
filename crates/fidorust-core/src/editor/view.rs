@@ -27,10 +27,9 @@ impl Editor {
             return false;
         }
         self.snap_bypass = on;
-        if let Some(screen) = self.pointer {
-            let (x, y) = self.screen_to_world_xy(screen.0, screen.1);
-            let world = self.screen_to_world(screen.0, screen.1);
-            self.pointer_move_at(x, y, world, screen);
+        let mut panes = 0..if self.split() { 2 } else { 1 };
+        if let Some((pane, screen)) = panes.find_map(|i| Some((i, self.pane_pointer(i)?))) {
+            self.pointer_move_on_pane(pane, screen);
         }
         true
     }
@@ -121,6 +120,30 @@ impl Editor {
         }
     }
 
+    pub fn pane_hover(&self, pane: usize) -> Option<Point> {
+        if pane == self.active_pane() {
+            self.hover
+        } else {
+            self.panes[pane.min(1)].hover
+        }
+    }
+
+    pub fn pane_hover_hit(&self, pane: usize) -> bool {
+        if pane == self.active_pane() {
+            self.hover_hit
+        } else {
+            self.panes[pane.min(1)].hover_hit
+        }
+    }
+
+    fn pane_pointer(&self, pane: usize) -> Option<(f32, f32)> {
+        if pane == self.active_pane() {
+            self.pointer
+        } else {
+            self.panes[pane.min(1)].pointer
+        }
+    }
+
     pub fn pane_sheet(&self, pane: usize) -> &crate::document::Sheet {
         let i = self.panes[pane.min(1)].sheet_index;
         let i = i.min(self.doc.sheets.len().saturating_sub(1));
@@ -168,14 +191,6 @@ impl Editor {
 
     /// Fit one pane to `w`×`h` canvas pixels and leave the pane you were using active.
     pub fn fit_pane_view(&mut self, pane: usize, w: f32, h: f32) {
-        let pane = if self.split { pane.min(1) } else { 0 };
-        let prev = self.active_pane();
-        if pane != prev {
-            self.set_active_pane(pane);
-        }
-        self.fit_view(w, h);
-        if pane != prev {
-            self.set_active_pane(prev);
-        }
+        self.with_pane(pane, |ed| ed.fit_view(w, h));
     }
 }
