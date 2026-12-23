@@ -4,8 +4,8 @@ use fidorust_core::hit::marquee_select;
 use fidorust_core::parse::{builtin_libraries, parse_document};
 use fidorust_core::primitive::{STYLE_ITALIC, STYLE_MIRRORED};
 use fidorust_core::{
-    CanvasTheme, Connection, Editor, Ellipse, LayerId, LayerSet, Line, PadAccess, PcbPad, PcbTrack,
-    Point, Primitive, Rect, Text, TextLayout, Tool, DEFAULT_FONT,
+    CanvasTheme, Editor, Ellipse, LayerId, LayerSet, Line, PadAccess, PcbPad, PcbTrack, Point,
+    Primitive, Rect, Text, TextLayout, Tool, DEFAULT_FONT,
 };
 use fidorust_gpu::font::{glyph_covers, install_hit_hooks};
 use fidorust_gpu::{tessellate_primitives, Rgb, Scene};
@@ -815,7 +815,7 @@ fn unresolved_component_is_invisible() {
 }
 
 #[test]
-fn view_overlay_recolors_by_top_level_index_and_draws_markers() {
+fn view_overlay_recolors_by_top_level_index() {
     let mut ed = Editor::new(builtin_libraries());
     ed.doc_mut().primitives.push(Primitive::Line(Line {
         a: Point::new(0, 0),
@@ -834,16 +834,9 @@ fn view_overlay_recolors_by_top_level_index_and_draws_markers() {
             ids: vec![0],
             color: [255, 0, 0, 255],
         }],
-        markers: vec![fidorust_core::OverlayMarker {
-            pos: Point::new(0, 0),
-            radius: 1.5,
-            color: [255, 0, 0, 255],
-            screen: false,
-        }],
         foreground_ids: vec![],
         canvas: None,
         strokes: vec![],
-        pads: vec![],
     }));
     let scene = tessellate_editor(&ed);
     assert_eq!(scene.lines.len(), 2);
@@ -852,27 +845,6 @@ fn view_overlay_recolors_by_top_level_index_and_draws_markers() {
     assert!(scene.lines[1].r.abs() < 1e-5);
     assert!(scene.lines[1].g.abs() < 1e-5);
     assert!(scene.lines[1].b.abs() < 1e-5);
-    assert_eq!(scene.circles.len(), 1);
-    assert!((scene.circles[0].r - 1.0).abs() < 1e-5);
-    assert!((scene.circles[0].rx - 1.5).abs() < 1e-5);
-
-    ed.set_view_overlay(Some(fidorust_core::ViewOverlay {
-        ink: Some([0, 0, 0, 255]),
-        other_ink: None,
-        tints: vec![],
-        markers: vec![fidorust_core::OverlayMarker {
-            pos: Point::new(0, 0),
-            radius: 8.0,
-            color: [255, 0, 0, 255],
-            screen: true,
-        }],
-        foreground_ids: vec![],
-        canvas: None,
-        strokes: vec![],
-        pads: vec![],
-    }));
-    let screen = tessellate_editor(&ed);
-    assert!((screen.circles[0].rx - 8.0 / ed.zoom()).abs() < 1e-5);
 
     let exported = tessellate_export(&ed, &ed.doc().layers);
     let layer = Rgb::from_rgba_u8(ed.doc().layers.color(LayerId(1)));
@@ -926,39 +898,6 @@ fn overlay_other_ink_keeps_only_the_first_layer_black() {
 }
 
 #[test]
-fn overlay_markers_are_drawn_after_foreground() {
-    let mut ed = Editor::new(builtin_libraries());
-    ed.doc_mut()
-        .primitives
-        .push(Primitive::Connection(Connection {
-            pos: Point::new(0, 0),
-            layer: LayerId(0),
-        }));
-    ed.set_view_overlay(Some(fidorust_core::ViewOverlay {
-        ink: None,
-        other_ink: None,
-        tints: vec![],
-        markers: vec![fidorust_core::OverlayMarker {
-            pos: Point::new(0, 0),
-            radius: 3.0,
-            color: [0, 255, 0, 255],
-            screen: false,
-        }],
-        foreground_ids: vec![0],
-        canvas: None,
-        strokes: vec![],
-        pads: vec![],
-    }));
-    let scene = tessellate_editor(&ed);
-    assert!(scene.circles.len() >= 2);
-    let last = scene.circles.last().unwrap();
-    assert!((last.rx - 3.0).abs() < 1e-5);
-    assert!((last.g - 1.0).abs() < 1e-5);
-    let sa = &scene.circles[scene.circles.len() - 2];
-    assert!((sa.rx - 1.0).abs() < 1e-5);
-}
-
-#[test]
 fn overlay_foreground_is_drawn_after_later_layers() {
     let mut ed = Editor::new(builtin_libraries());
     ed.doc_mut().primitives.push(Primitive::Line(Line {
@@ -979,11 +918,9 @@ fn overlay_foreground_is_drawn_after_later_layers() {
             ids: vec![0],
             color: [255, 0, 0, 255],
         }],
-        markers: vec![],
         foreground_ids: vec![0],
         canvas: None,
         strokes: vec![],
-        pads: vec![],
     }));
     let scene = tessellate_editor(&ed);
     assert_eq!(scene.lines.len(), 1);

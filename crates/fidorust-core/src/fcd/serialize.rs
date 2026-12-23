@@ -11,7 +11,7 @@ use crate::primitive::{
     Poly, Primitive, Rect, Text,
 };
 
-use super::tokens::{font_token, plus_spaces, push_layer};
+use super::tokens::{font_token, push_layer};
 
 /// One after the other, with an `LB` line after both ends of each label tie.
 fn push_primitives(out: &mut String, prims: &[Primitive]) {
@@ -339,7 +339,6 @@ fn serialize_document_body(doc: &Document, libs: Option<&LibrarySet>) -> String 
         out.push_str(&names.join(" | "));
         out.push_str("\r\n");
     }
-    out.push_str(&serialize_pad_links(doc));
     out.push_str(&serialize_primitive_defaults(&doc.defaults));
     let multi = doc.sheets.len() > 1;
     for sheet in &doc.sheets {
@@ -361,23 +360,6 @@ fn serialize_document_body(doc: &Document, libs: Option<&LibrarySet>) -> String 
                 out.push_str(&serialize_library(project));
             }
         }
-    }
-    out
-}
-
-fn serialize_pad_links(doc: &Document) -> String {
-    let mut out = String::new();
-    for link in &doc.pad_links {
-        out.push_str(&format!(
-            "LK {} {} {} {} {} {} {}\r\n",
-            plus_spaces(&link.pad_sheet),
-            link.x,
-            link.y,
-            link.layer,
-            plus_spaces(&link.dot_sheet),
-            link.dx,
-            link.dy
-        ));
     }
     out
 }

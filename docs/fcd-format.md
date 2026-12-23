@@ -219,6 +219,7 @@ LB <number>
 - Numbers start from 1 in each sheet, component definition and clipboard fragment. They are assigned again on every save.
 - An object has one label and a label names one object. If a number is repeated, the first object and the first text with it are the pair. A number without its other half is ignored, and so is an `LB` line in any other place.
 - Deleting the label or the object ends the association. The other one stays on the drawing.
+- Names tie the sheets of a project together: pin `1` of the component `TR1` on the schematic and pad `1` of the component `TR1` on the board are the same terminal. Pins or pads of one component with the same name, or with none, are interchangeable.
 
 Example:
 

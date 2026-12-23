@@ -103,7 +103,6 @@ export const en = {
 	pcbTrack: 'PCB track',
 	pcbPad: 'PCB pad',
 	pcbBoard: 'PCB board',
-	padLink: 'Link pads',
 	component: 'Component',
 	pan: 'Pan',
 	ruler: 'Ruler',
@@ -304,12 +303,17 @@ export const en = {
 	autorouteReplaceHint: 'Delete every track on this sheet and route from scratch.',
 	autorouteRun: 'Route',
 	autorouteNone: 'Select the PCB components to route.',
-	autorouteNoLinks: 'No selected pad is linked to the schematic (LK).',
+	autorouteSource: 'Schematic sheet',
+	autorouteNoMatch:
+		'No selected pad has the same component and pin names as a pin on the chosen sheet.',
 	autorouteNoNets: 'The schematic does not join the selected pads into nodes that need tracks.',
 	autorouteSummary: '{components} components, {pads} pads, {nets} schematic nodes to join',
 	autorouteNetsHint:
 		'A node is a group of pads that already share a wire in the schematic. Autoroute draws copper between them.',
-	autorouteMissing: '{missing} pads have no schematic link (LK).',
+	autorouteUnmatched: 'Pads with no matching pin: {names}',
+	autoroutePadless: 'Connected pins with no matching pad: {names}',
+	autorouteAmbiguous: 'Names used by more than one component: {names}',
+	autorouteAnonymous: 'Pads that belong to no named component: {count}',
 	autorouteResult: '{routed} tracks drawn ({jumpers} vias). {failed} left unrouted.',
 	autoroutePartial:
 		'Routed {routed} tracks ({jumpers} vias), but {failed} connections found no path.',

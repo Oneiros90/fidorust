@@ -1,29 +1,6 @@
 //! Ephemeral canvas presentation. Not saved, not undoable, not part of the `.fcd`.
 
 use crate::geom::Point;
-use crate::primitive::PadStyle;
-
-/// Extra pad painted above the sheet, in world LU. Used when the copper belongs
-/// to a component expansion and cannot be tinted as its own primitive.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct OverlayPad {
-    pub pos: Point,
-    pub dx: i32,
-    pub dy: i32,
-    pub hole: i32,
-    pub style: PadStyle,
-    pub color: [u8; 4],
-}
-
-/// Extra filled circle in world LU, or screen pixels when [`Self::screen`] is set.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct OverlayMarker {
-    pub pos: Point,
-    pub radius: f32,
-    pub color: [u8; 4],
-    /// If true, [`Self::radius`] is screen pixels and stays constant under zoom.
-    pub screen: bool,
-}
 
 /// Canvas chrome (background / grid / selection) independent of the UI theme picker.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,7 +28,7 @@ pub struct OverlayStroke {
     pub width: Option<i32>,
 }
 
-/// Non-document colour and marker override applied at tessellation time.
+/// Non-document colours applied at tessellation time.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ViewOverlay {
     /// Replace layer ink for primitives that are not tinted or selected.
@@ -61,12 +38,10 @@ pub struct ViewOverlay {
     pub other_ink: Option<[u8; 4]>,
     /// First match wins.
     pub tints: Vec<OverlayTint>,
-    pub markers: Vec<OverlayMarker>,
-    /// Top-level primitives drawn again after [`Self::markers`] (same tint rules).
+    /// Top-level primitives drawn again above every layer (same tint rules).
     pub foreground_ids: Vec<usize>,
     pub canvas: Option<CanvasPalette>,
     pub strokes: Vec<OverlayStroke>,
-    pub pads: Vec<OverlayPad>,
 }
 
 impl ViewOverlay {

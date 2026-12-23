@@ -389,11 +389,7 @@ impl App {
                 true
             }
             "Escape" => {
-                let pad_link = self.editor.tool() == Tool::PadLink;
                 self.editor.cancel_draft();
-                if pad_link {
-                    let _ = fidorust_core::ext::dispatch(&mut self.editor, "padlink.cancel", "{}");
-                }
                 true
             }
             "a" | "A" if meta => {

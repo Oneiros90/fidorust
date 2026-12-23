@@ -4,8 +4,7 @@ use crate::consts::{
     GRID_MAX, GRID_MIN, SNAP_MAX, SNAP_MIN, STROKE_HUNDREDTHS_MAX, STROKE_HUNDREDTHS_MIN,
 };
 use crate::document::{
-    sanitize_sheet_name, Document, PadLink, PrimitiveDefaults, ProjectSettings, Sheet,
-    DEFAULT_SHEET_NAME,
+    sanitize_sheet_name, Document, PrimitiveDefaults, ProjectSettings, Sheet, DEFAULT_SHEET_NAME,
 };
 use crate::geom::Point;
 use crate::labels::compact_label_ids;
@@ -20,7 +19,7 @@ use crate::primitive::{
 use encoding_rs::WINDOWS_1252;
 use thiserror::Error;
 
-use super::tokens::{extract_string, font_from_token, unplus_spaces, TokenCursor};
+use super::tokens::{extract_string, font_from_token, TokenCursor};
 
 #[derive(Debug, Error)]
 pub enum ParseError {
@@ -260,37 +259,6 @@ pub fn parse_cn_line(line: &str) -> Option<Vec<String>> {
     } else {
         Some(names)
     }
-}
-
-/// `LK <padSheet> <x> <y> <layer> <dotSheet> <dx> <dy>` — spaces in a sheet name are `++`.
-///
-/// A leftover JSON object after `LK` is still accepted so older FidoRust files load.
-pub fn parse_lk_line(line: &str) -> Option<PadLink> {
-    let line = line.trim();
-    if line.len() < 2 || !line[..2].eq_ignore_ascii_case("LK") {
-        return None;
-    }
-    let rest = &line[2..];
-    if !rest.is_empty() && !rest.as_bytes()[0].is_ascii_whitespace() {
-        return None;
-    }
-    let rest = rest.trim_start();
-    if rest.starts_with('{') {
-        return serde_json::from_str(rest).ok();
-    }
-    let t = TokenCursor::new(rest);
-    if t.len() < 7 {
-        return None;
-    }
-    Some(PadLink {
-        pad_sheet: unplus_spaces(t.get(0)?),
-        x: t.i32(1)?,
-        y: t.i32(2)?,
-        layer: t.i32(3)?.clamp(0, 255) as u8,
-        dot_sheet: unplus_spaces(t.get(4)?),
-        dx: t.i32(5)?,
-        dy: t.i32(6)?,
-    })
 }
 
 /// `LB <id>` — ties the object and the label that carry the same number. The line follows each of
@@ -739,11 +707,7 @@ fn parse_document_inner(text: &str) -> Result<(Document, Option<Library>), Parse
         }
         let can_tie = std::mem::take(&mut after_primitive);
         if in_pcb_ext && !ends_pcb_ext(line) {
-            if let Some(link) = parse_lk_line(line) {
-                doc.pad_links.push(link);
-            } else {
-                doc.pcb_ext_lines.push(line.to_string());
-            }
+            doc.pcb_ext_lines.push(line.to_string());
             continue;
         }
         in_pcb_ext = false;
@@ -793,10 +757,6 @@ fn parse_document_inner(text: &str) -> Result<(Document, Option<Library>), Parse
         }
         if let Some(names) = parse_cn_line(line) {
             doc.merge_common_node_keys(&names);
-            continue;
-        }
-        if let Some(link) = parse_lk_line(line) {
-            doc.pad_links.push(link);
             continue;
         }
         if apply_pd_line(line, &mut doc.defaults) {

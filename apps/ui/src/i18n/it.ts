@@ -105,7 +105,6 @@ export const it: typeof en = {
 	pcbTrack: 'Pista PCB',
 	pcbPad: 'Piazzola PCB',
 	pcbBoard: 'Board PCB',
-	padLink: 'Collega piazzole',
 	component: 'Componente',
 	pan: 'Sposta vista',
 	ruler: 'Righello',
@@ -307,13 +306,18 @@ export const it: typeof en = {
 	autorouteReplaceHint: 'Toglie tutte le piste del foglio e sbroglia da zero.',
 	autorouteRun: 'Sbroglia',
 	autorouteNone: 'Seleziona i componenti PCB da sbrogliare.',
-	autorouteNoLinks: 'Nessuna piazzola selezionata è collegata allo schema (LK).',
+	autorouteSource: 'Foglio dello schema',
+	autorouteNoMatch:
+		'Nessuna piazzola selezionata ha gli stessi nomi di componente e di pin di un pin del foglio scelto.',
 	autorouteNoNets:
 		'Nello schema le piazzole selezionate non condividono nodi da unire con una pista.',
 	autorouteSummary: '{components} componenti, {pads} piazzole, {nets} nodi da unire nello schema',
 	autorouteNetsHint:
 		'Un nodo è un gruppo di piazzole che nello schema stanno già sullo stesso filo: lo sbroglio le collega con piste.',
-	autorouteMissing: '{missing} piazzole non hanno un collegamento (LK) allo schema.',
+	autorouteUnmatched: 'Piazzole senza un pin corrispondente: {names}',
+	autoroutePadless: 'Pin collegati senza una piazzola corrispondente: {names}',
+	autorouteAmbiguous: 'Nomi usati da più di un componente: {names}',
+	autorouteAnonymous: 'Piazzole che non appartengono a un componente con un nome: {count}',
 	autorouteResult: '{routed} piste tracciate ({jumpers} vias). {failed} non sbrogliate.',
 	autoroutePartial:
 		'Sbrogliate {routed} piste ({jumpers} vias), ma {failed} connessioni non hanno trovato un percorso.',
